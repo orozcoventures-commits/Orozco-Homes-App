@@ -105,7 +105,7 @@ export function defaultWelcomePackage() {
           ['Nothing changes without your approval', 'Extra or changed work is documented as a change order that you review and approve before it is added to your project.'],
           ['Your own project portal', 'One place for your project: phases and progress updates, a progress photo gallery, design selections to approve, messages, and proposals and agreements to review and sign electronically.'],
           ['Trade partners held to our standards', 'Our trade partners are required to keep a current certificate of insurance and the required Virginia licenses, and to sign our written Subcontractor Standards and a Scope of Work for your job before starting.'],
-          ['Workmanship warranty', 'Our Construction Agreement includes a workmanship warranty: 12 months from substantial completion unless your agreement states otherwise. Manufacturer warranties on materials and fixtures are passed through to you.'],
+          ['One-year workmanship warranty', 'We stand behind the installation work of our team and our trade partners for one year from substantial completion or final sign-off, whichever is later. Products bought from vendors carry their manufacturer warranty, which we pass through to you at closeout.'],
           ['Honest about remodeling', 'Existing homes can hide water damage, prior installations or outdated systems. We work to identify risks early and explain any verified unforeseen condition before work continues.'],
         ),
       }),

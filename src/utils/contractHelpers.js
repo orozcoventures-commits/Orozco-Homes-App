@@ -40,8 +40,8 @@ export const CONTRACT_FIELDS = [
   { key: 'work_hours',             label: 'Work Hours',                section: 'timeline', type: 'text',     required: false,
     placeholder: 'e.g., Mon–Fri, 7:30 AM – 5:00 PM' },
 
-  // ── Section 8: Warranty ────────────────────────────────────────────────────
-  { key: 'workmanship_warranty_months', label: 'Workmanship Warranty (months)', section: 'warranty', type: 'number', required: false },
+  // Section 8 (Warranties) has no fields: the workmanship warranty is always
+  // one year (WARRANTY_TERMS below). Contracts sent before kept their wording.
 
   // ── Section 10: Signatures ─────────────────────────────────────────────────
   { key: 'contractor_name',        label: 'Contractor Signatory Name', section: 'signatures', type: 'text',   required: true,
@@ -56,7 +56,6 @@ export const SECTION_LABELS = {
   scope:      '2. Scope of Work',
   payment:    '3. Contract Price & Payment Schedule',
   timeline:   '4. Timeline & Work Hours',
-  warranty:   '8. Warranties',
   signatures: '10. Signatures',
 };
 
@@ -99,6 +98,31 @@ export function buildPaymentSchedule(v) {
   return rows.join('\n');
 }
 
+// Section 8.1–8.2. Version 2 (Dec 2026): one-year warranty, claims in writing
+// before it ends, response times matching the Subcontractor Warranty
+// Agreement, vendor products under the manufacturer's warranty only.
+// A contract sent before that (its frozen copy has _prepared_on but no
+// _warranty_terms) keeps the wording it was sent with.
+export const WARRANTY_TERMS = 2;
+
+function warrantyText(v) {
+  if (v._prepared_on && !v._warranty_terms) {
+    const months = v.workmanship_warranty_months || '12';
+    return `8.1  Workmanship Warranty
+Contractor warrants that all Work performed under this Agreement shall be free from defects in workmanship for a period of ${months} months from the date of substantial completion ("Warranty Period"). During the Warranty Period, Contractor shall, at no additional charge, repair or correct any defect in workmanship brought to Contractor's written attention within ten (10) business days of discovery. This warranty does not cover: (a) normal wear and tear; (b) damage caused by Client's misuse or negligence; (c) damage caused by subsequent alterations or repairs by others; or (d) pre-existing conditions.
+
+8.2  Materials and Equipment Warranty
+Manufacturer warranties on materials, fixtures, and equipment are passed through to Client to the extent transferable. Contractor makes no independent warranty beyond the manufacturer's terms for any product. Contractor will reasonably assist Client in pursuing valid manufacturer warranty claims.`;
+  }
+  return `8.1  One-Year Workmanship Warranty
+Contractor warrants all installation labor and workmanship performed by Contractor and its subcontractors against defects for one (1) year from the date of substantial completion or final owner sign-off, whichever occurs later ("Warranty Period"). All Work shall meet the approved plans, manufacturer installation guidelines, and applicable local and state building codes. During the Warranty Period, Contractor shall repair or correct, at no labor cost to Client, any covered defect reported to Contractor in writing (email or letter) before the Warranty Period ends. Contractor will respond within forty-eight (48) hours to schedule an inspection and will complete repairs of covered items within five (5) business days after the inspection confirms a covered defect, subject to material availability and access to the home. For emergencies (active water leaks or safety hazards), Contractor will respond within twenty-four (24) hours to stop the damage and make the area safe. This warranty takes effect only after the final Contract payment has been received in full.
+
+This warranty does not cover: (a) normal wear and tear; (b) minor hairline drywall or concrete shrinkage cracks, or natural wood movement or expansion due to seasonal humidity changes; (c) damage caused by neglect, improper maintenance, or misuse; (d) alterations or repairs by anyone not authorized by Contractor; (e) acts of nature, including storms, flooding, and extreme weather; (f) plumbing blockages caused by foreign objects; or (g) pre-existing structural or site conditions outside the Scope of Work.
+
+8.2  Materials and Vendor Products
+Materials, fixtures, appliances, and products purchased from third-party vendors or supplied by Client are not covered by Contractor's workmanship warranty unless explicitly listed in writing in this Agreement. These items are covered only by the original manufacturer's or vendor's warranty, if any, which Contractor passes through to Client to the extent transferable and provides at project closeout. Labor, removal, reinstallation, and shipping costs to replace a defective vendor product after installation are excluded unless explicitly stated otherwise in writing. Contractor will reasonably assist Client in pursuing valid manufacturer warranty claims.`;
+}
+
 /** Produce the full resolved contract text ready to display */
 const fmtSignedAt = (iso) => new Date(iso).toLocaleString('en-US', { month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 const sigLine = (signed) => (signed
@@ -113,7 +137,7 @@ const sigLine = (signed) => (signed
 export function buildContractText(v, signing = {}) {
   const clients = signing.clients ?? [];
   const paymentSchedule = buildPaymentSchedule(v);
-  const warrantyMonths  = v.workmanship_warranty_months || '12';
+  const warrantySections = warrantyText(v);
 
   return `RESIDENTIAL REMODELING CONTRACT
 
@@ -262,11 +286,7 @@ Client represents that Client has disclosed to Contractor all known material def
 
 8. WARRANTIES AND LIMITATION OF LIABILITY
 
-8.1  Workmanship Warranty
-Contractor warrants that all Work performed under this Agreement shall be free from defects in workmanship for a period of ${warrantyMonths} months from the date of substantial completion ("Warranty Period"). During the Warranty Period, Contractor shall, at no additional charge, repair or correct any defect in workmanship brought to Contractor's written attention within ten (10) business days of discovery. This warranty does not cover: (a) normal wear and tear; (b) damage caused by Client's misuse or negligence; (c) damage caused by subsequent alterations or repairs by others; or (d) pre-existing conditions.
-
-8.2  Materials and Equipment Warranty
-Manufacturer warranties on materials, fixtures, and equipment are passed through to Client to the extent transferable. Contractor makes no independent warranty beyond the manufacturer's terms for any product. Contractor will reasonably assist Client in pursuing valid manufacturer warranty claims.
+${warrantySections}
 
 8.3  Limitation of Liability
 IN NO EVENT SHALL CONTRACTOR'S AGGREGATE LIABILITY TO CLIENT EXCEED THE TOTAL CONTRACT PRICE PAID BY CLIENT TO CONTRACTOR UNDER THIS AGREEMENT. CONTRACTOR SHALL NOT BE LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, OR PUNITIVE DAMAGES, INCLUDING LOSS OF USE, LOSS OF REVENUE, OR COST OF ALTERNATIVE HOUSING, ARISING OUT OF OR RELATED TO THIS AGREEMENT, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGES.
