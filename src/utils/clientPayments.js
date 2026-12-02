@@ -12,6 +12,9 @@ export const toMoney = (v) => {
   const n = Number(String(v ?? '').replace(/[^0-9.-]/g, ''));
   return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0;
 };
+const isoDate = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v ?? '')) ? v : null);
+// Past its due date and not paid yet. `today` is YYYY-MM-DD.
+export const isOverdue = (row, today) => row.status !== 'paid' && !!row.due_on && row.due_on < today;
 export const coDelta = (co) => (Number(co.new_cost) || 0) - (Number(co.original_cost) || 0);
 
 // The latest signed contract (client-signed or fully signed) → its values.
@@ -21,13 +24,14 @@ export const contractValues = (c) => c?.sent_snapshot ?? c?.form_data ?? {};
 export function rowsFromContract(contract, projectId) {
   const v = contractValues(contract);
   const rows = [
-    { kind: 'deposit', label: 'Deposit', amount: toMoney(v.deposit_amount) },
+    { kind: 'deposit', label: 'Deposit', amount: toMoney(v.deposit_amount), due_on: isoDate(v.deposit_due_date) },
     { kind: 'draw', label: v.milestone_1_desc ? `Draw 1 – ${v.milestone_1_desc}` : 'Draw 1', amount: toMoney(v.milestone_1_amount) },
     { kind: 'draw', label: v.milestone_2_desc ? `Draw 2 – ${v.milestone_2_desc}` : 'Draw 2', amount: toMoney(v.milestone_2_amount) },
     { kind: 'final', label: 'Final payment (substantial completion)', amount: toMoney(v.final_payment_amount) },
   ];
-  return rows.filter((r) => r.amount > 0).map((r, i) => ({
-    ...r, label: r.label.slice(0, 200), project_id: projectId, contract_id: contract.id, sort: (i + 1) * 10,
+  // due_on is only sent when the contract has one (works before migration 064).
+  return rows.filter((r) => r.amount > 0).map(({ due_on, ...r }, i) => ({
+    ...r, ...(due_on && { due_on }), label: r.label.slice(0, 200), project_id: projectId, contract_id: contract.id, sort: (i + 1) * 10,
   }));
 }
 
@@ -37,10 +41,11 @@ export const rowFromChangeOrder = (co, projectId) => ({
   label: `Change order – ${co.title}`.slice(0, 200), amount: Math.round(coDelta(co) * 100) / 100,
 });
 
-export function paymentTotals(rows) {
+export function paymentTotals(rows, today = '') {
   const sum = (f) => rows.filter(f).reduce((s, r) => s + (Number(r.amount) || 0), 0);
   const total = sum(() => true);
   const paid = sum((r) => r.status === 'paid');
   const invoiced = sum((r) => r.status === 'invoiced');
-  return { total, paid, invoiced, notInvoiced: total - paid - invoiced, left: total - paid };
+  const overdue = today ? sum((r) => isOverdue(r, today)) : 0;
+  return { total, paid, invoiced, overdue, notInvoiced: total - paid - invoiced, left: total - paid };
 }

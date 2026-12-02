@@ -10,7 +10,7 @@ import { selectProjects } from '../lib/projectList';
 import ProjectOptions from '../components/ProjectOptions';
 import { fmtLongDate } from '../utils/proposalTemplate';
 import {
-  PAYMENT_STATUS, contractValues, paymentTotals, rowFromChangeOrder, rowsFromContract, toMoney,
+  PAYMENT_STATUS, contractValues, isOverdue, paymentTotals, rowFromChangeOrder, rowsFromContract, toMoney,
 } from '../utils/clientPayments';
 
 const NAVY = '#002147';
@@ -31,12 +31,15 @@ const SCHEDULE_TEMPLATE = [
   { kind: 'final', label: 'Final payment (substantial completion)' },
 ];
 const missingTable = (error) => /client_payments|schema cache|does not exist/i.test(error?.message ?? '');
+const errText = (error, what) => (/due_on/.test(error?.message ?? '') ? `${what} — run migration 064 in Supabase first (due dates).`
+  : missingTable(error) ? `${what} — run migration 063 in Supabase first.` : `${what}: ${error.message}`);
 
-function Stat({ label, value, color, testid }) {
+function Stat({ label, value, color, testid, note }) {
   return (
     <div className="rounded-xl px-4 py-3" style={card} data-testid={testid}>
       <p className="text-[11px] font-bold uppercase tracking-wider" style={{ color: '#9CA3AF' }}>{label}</p>
       <p className="text-lg font-extrabold" style={{ color }}>{fmt(value)}</p>
+      {note}
     </div>
   );
 }
@@ -46,6 +49,7 @@ function PaymentRow({ row, onSave, onDelete }) {
   const [amount, setAmount] = useState(String(row.amount));
   const [qb, setQb] = useState(row.qb_ref ?? '');
   const st = PAYMENT_STATUS[row.status];
+  const late = isOverdue(row, today());
   const setStatus = (status) => onSave(row, {
     status,
     invoiced_on: status === 'not_due' ? null : row.invoiced_on || today(),
@@ -56,7 +60,7 @@ function PaymentRow({ row, onSave, onDelete }) {
       <td className="py-2 pr-2 align-top">
         <textarea value={label} onChange={(e) => setLabel(e.target.value.replace(/\n/g, ' ').slice(0, 200))} aria-label="Payment description"
           onBlur={() => label.trim() && label !== row.label && onSave(row, { label: label.trim() })}
-          rows={label.length > 40 ? 2 : 1}
+          rows={label.length > 22 ? 2 : 1}
           className="w-full text-sm font-semibold px-2 py-1 rounded-md resize-none focus:outline-none" style={{ ...box, color: NAVY, borderColor: '#E5E7EB', minWidth: 200 }} />
         {row.kind === 'change_order' && <span className="block text-[11px] px-2" style={{ color: '#9CA3AF' }}>From an approved change order</span>}
       </td>
@@ -77,14 +81,20 @@ function PaymentRow({ row, onSave, onDelete }) {
         </div>
       </td>
       <td className="py-2 pr-2 align-top text-xs" style={{ color: st.color }}>
+        <label className="flex items-center gap-1 whitespace-nowrap" style={{ color: late ? '#DC2626' : '#6B7280' }}>
+          <span className="w-12">Due</span>
+          <input type="date" value={row.due_on ?? ''} onChange={(e) => onSave(row, { due_on: e.target.value || null })} aria-label={`Due date for ${row.label}`}
+            className="px-1 py-0.5 rounded" style={{ ...box, ...(late && { border: '1px solid #FCA5A5', color: '#DC2626' }) }} />
+          {late && <span className="font-bold" data-testid="overdue">Overdue</span>}
+        </label>
         {row.status !== 'not_due' && (
-          <label className="flex items-center gap-1 whitespace-nowrap">Invoiced
+          <label className="flex items-center gap-1 whitespace-nowrap mt-1"><span className="w-12">Invoiced</span>
             <input type="date" value={row.invoiced_on ?? ''} onChange={(e) => onSave(row, { invoiced_on: e.target.value || null })} aria-label={`Invoiced date for ${row.label}`}
               className="px-1 py-0.5 rounded" style={box} />
           </label>
         )}
         {row.status === 'paid' && (
-          <label className="flex items-center gap-1 whitespace-nowrap mt-1">Paid
+          <label className="flex items-center gap-1 whitespace-nowrap mt-1"><span className="w-12">Paid</span>
             <input type="date" value={row.paid_on ?? ''} onChange={(e) => onSave(row, { paid_on: e.target.value || null })} aria-label={`Paid date for ${row.label}`}
               className="px-1 py-0.5 rounded" style={box} />
           </label>
@@ -195,7 +205,7 @@ export default function Payments() {
   const rows = current?.rows ?? [];
   const contracts = current?.contracts ?? [];
   const sorted = [...rows].sort((a, b) => a.sort - b.sort || String(a.created_at).localeCompare(String(b.created_at)));
-  const t = paymentTotals(rows);
+  const t = paymentTotals(rows, today());
   const isSigned = (c) => c.status === 'signed' || c.status === 'client_signed' || c.signed_on_paper;
   // The contract the schedule came from; else the latest signed one; else the latest one.
   const usedId = rows.find((r) => r.contract_id)?.contract_id;
@@ -209,7 +219,7 @@ export default function Payments() {
   const put = (row) => setData((d) => ({ ...d, rows: d.rows.some((r) => r.id === row.id) ? d.rows.map((r) => (r.id === row.id ? row : r)) : [...d.rows, row] }));
   async function save(row, patch) {
     const { data: saved, error } = await supabase.from('client_payments').update(patch).eq('id', row.id).select('*').single();
-    if (error) { setMsg({ status: 'error', text: `Not saved: ${error.message}` }); return; }
+    if (error) { setMsg({ status: 'error', text: errText(error, 'Not saved') }); return; }
     put(saved); setMsg(null);
   }
   async function remove(row) {
@@ -222,7 +232,7 @@ export default function Payments() {
     setBusy(true);
     const { data: added, error } = await supabase.from('client_payments').insert(list).select('*');
     setBusy(false);
-    if (error) { setMsg({ status: 'error', text: missingTable(error) ? 'Not saved — run migration 063 in Supabase first.' : `Not saved: ${error.message}` }); return false; }
+    if (error) { setMsg({ status: 'error', text: errText(error, 'Not saved') }); return false; }
     setData((d) => ({ ...d, rows: [...d.rows, ...(added ?? [])] }));
     setMsg({ status: 'ok', text: okText });
     return true;
@@ -298,7 +308,8 @@ export default function Payments() {
               <Stat label="Contract + change orders" value={t.total} color={NAVY} testid="pay-total" />
               <Stat label="Paid" value={t.paid} color="#166534" testid="pay-paid" />
               <Stat label="Invoiced, waiting" value={t.invoiced} color="#92400E" testid="pay-invoiced" />
-              <Stat label="Left to collect" value={t.left} color={NAVY} testid="pay-left" />
+              <Stat label="Left to collect" value={t.left} color={NAVY} testid="pay-left"
+                note={t.overdue > 0 && <p className="text-xs font-bold" style={{ color: '#DC2626' }} data-testid="pay-overdue">{fmt(t.overdue)} overdue</p>} />
             </div>
           )}
 
