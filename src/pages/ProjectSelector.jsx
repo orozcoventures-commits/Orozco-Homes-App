@@ -101,10 +101,17 @@ export default function ProjectSelector() {
   const [owed, setOwed] = useState(null);
   useEffect(() => {
     if (!isAuthenticated || !isAdmin) return;
-    supabase.from('client_payments').select('amount, project_id').eq('status', 'invoiced').then(({ data, error }) => {
+    (async () => {
+      // Unpaid payments with due dates (migration 064); before it, invoiced only.
+      let { data, error } = await supabase.from('client_payments').select('amount, project_id, status, due_on').neq('status', 'paid');
+      if (error) ({ data, error } = await supabase.from('client_payments').select('amount, project_id, status').eq('status', 'invoiced'));
       if (error || !data) return;
-      setOwed({ total: data.reduce((s, r) => s + (Number(r.amount) || 0), 0), projects: new Set(data.map((r) => r.project_id)).size });
-    });
+      const day = new Date().toLocaleDateString('en-CA');
+      const invoiced = data.filter((r) => r.status === 'invoiced');
+      const late = data.filter((r) => r.due_on && r.due_on < day);
+      const sum = (list) => list.reduce((s, r) => s + (Number(r.amount) || 0), 0);
+      setOwed({ total: sum(invoiced), projects: new Set(invoiced.map((r) => r.project_id)).size, overdue: sum(late) });
+    })();
   }, [isAuthenticated, isAdmin]);
 
   function openDbProject(project) {
@@ -179,7 +186,7 @@ export default function ProjectSelector() {
         </button>
       </div>
 
-      {owed && owed.total > 0 && (
+      {owed && (owed.total > 0 || owed.overdue > 0) && (
         <button type="button" onClick={() => dispatch({ type: 'SET_PAGE', page: 'payments' })} data-testid="owed-card"
           className="w-full sm:w-auto text-left rounded-2xl px-5 py-3 mb-6 focus:outline-none"
           style={{ backgroundColor: '#FFFBEB', border: '1.5px solid #FDE68A' }}>
@@ -190,6 +197,11 @@ export default function ProjectSelector() {
           <p className="text-xs" style={{ color: '#6B7280' }}>
             Invoiced, not paid yet · {owed.projects} project{owed.projects === 1 ? '' : 's'} · View payments →
           </p>
+          {owed.overdue > 0 && (
+            <p className="text-xs font-bold mt-0.5" style={{ color: '#DC2626' }} data-testid="owed-overdue">
+              ${owed.overdue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} overdue
+            </p>
+          )}
         </button>
       )}
 
