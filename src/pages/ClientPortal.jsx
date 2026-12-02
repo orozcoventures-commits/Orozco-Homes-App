@@ -3,6 +3,8 @@ import { supabase } from '../lib/supabase';
 import { useProject } from '../context/ProjectContext';
 import { useAuth } from '../context/AuthContext';
 import { useDesignSpecs } from '../hooks/useDesignSpecs';
+import UpdatePhotos from '../components/UpdatePhotos';
+import { sortLog, weekLabel } from '../utils/weeklyUpdates';
 
 const STATUS_CFG = {
   'on-track':  { label: 'On Track',        dot: '#10B981', bg: '#ECFDF5', color: '#065F46', border: '#6EE7B7' },
@@ -10,14 +12,6 @@ const STATUS_CFG = {
   'delayed':   { label: 'Delayed',          dot: '#EF4444', bg: '#FEF2F2', color: '#991B1B', border: '#FECACA' },
 };
 
-const GALLERY_GRADIENTS = [
-  'linear-gradient(135deg,#1B4F6B,#2D7DA0)',
-  'linear-gradient(135deg,#374151,#6B7280)',
-  'linear-gradient(135deg,#3B2F1E,#7C5B3A)',
-  'linear-gradient(135deg,#1E3A5F,#2E6DAA)',
-  'linear-gradient(135deg,#1A3A2A,#2D6B45)',
-  'linear-gradient(135deg,#4A1942,#7D3C73)',
-];
 
 function StatusDot({ done, active }) {
   const bg   = done ? '#10B981' : active ? '#D4AF37' : '#D1D5DB';
@@ -285,37 +279,92 @@ function DesignSelectionsSection({ projectId, isAdmin }) {
   );
 }
 
+// Earlier weekly updates, newest first; each opens to show its details.
+function PastUpdates({ history, photosOf }) {
+  const [open, setOpen] = useState(null);
+  return (
+    <div className="mt-8 rounded-2xl p-6" style={{ backgroundColor: '#fff', border: '1.5px solid #E8E6E1', boxShadow: '0 2px 12px rgba(0,33,71,0.06)' }} data-testid="past-updates">
+      <h3 className="font-bold text-base mb-4" style={{ color: '#002147' }}>Past Updates</h3>
+      <div className="divide-y" style={{ borderColor: '#F0EEE9' }}>
+        {history.map((u) => {
+          const isOpen = open === u.id;
+          const pics = photosOf(u);
+          return (
+            <div key={u.id} className="py-2.5">
+              <button type="button" onClick={() => setOpen(isOpen ? null : u.id)} aria-expanded={isOpen}
+                className="w-full flex items-center justify-between gap-3 text-left focus:outline-none">
+                <span className="text-sm font-semibold" style={{ color: '#002147' }}>
+                  {u.week_of ? weekLabel(u.week_of) : new Date(u.updated_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                </span>
+                <span className="text-xs shrink-0" style={{ color: '#9CA3AF' }}>
+                  {u.current_phase || '—'} · {u.progress_percent ?? 0}%{pics.length ? ` · ${pics.length} photo${pics.length > 1 ? 's' : ''}` : ''} {isOpen ? '▲' : '▼'}
+                </span>
+              </button>
+              {isOpen && (
+                <div className="pt-3 space-y-3">
+                  {(u.this_week ?? []).length > 0 && (
+                    <ul className="space-y-1.5">
+                      {u.this_week.map((item, i) => (
+                        <li key={i} className="flex items-start gap-2.5 text-sm" style={{ color: '#4A4A4A' }}>
+                          <span className="w-1.5 h-1.5 rounded-full mt-1.5 shrink-0" style={{ backgroundColor: '#D4AF37' }} />{item}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {u.next_week_goal && <p className="text-sm" style={{ color: '#374151' }}><b>Next week:</b> {u.next_week_goal}</p>}
+                  {u.contractor_note && <p className="text-sm" style={{ color: '#78350F' }}>{u.contractor_note}</p>}
+                  <UpdatePhotos photos={pics} size={80} />
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export default function ClientPortal() {
   const { state, dispatch } = useProject();
   const { isAdmin } = useAuth();
   const project = state.activeDbProject;
 
   const [update,       setUpdate]       = useState(null);
+  const [history,      setHistory]      = useState([]);   // earlier weekly updates
+  const [photos,       setPhotos]       = useState({});   // photo_logs id → row
+  const [recentPhotos, setRecentPhotos] = useState([]);
   const [pendingOrders,setPendingOrders] = useState(0);
   const [loading,      setLoading]      = useState(false);
 
   useEffect(() => {
-    if (!project?.id) { setUpdate(null); return; }
-    setLoading(true);
-    Promise.all([
-      supabase
-        .from('weekly_updates')
-        .select('*')
-        .eq('project_id', project.id)
-        .order('updated_at', { ascending: false })
-        .limit(1)
-        .maybeSingle(),
-      supabase
-        .from('change_works')
-        .select('id', { count: 'exact', head: true })
-        .eq('project_id', project.id)
-        .eq('status', 'pending'),
-    ]).then(([{ data: u }, { count }]) => {
-      setUpdate(u ?? null);
+    if (!project?.id) return undefined;
+    let live = true;
+    (async () => {
+      setLoading(true);
+      // The whole weekly log (migration 065 keeps one entry per week).
+      const [{ data: log }, { count }, { data: recent }] = await Promise.all([
+        supabase.from('weekly_updates').select('*').eq('project_id', project.id).order('updated_at', { ascending: false }).limit(104),
+        supabase.from('change_works').select('id', { count: 'exact', head: true }).eq('project_id', project.id).eq('status', 'pending'),
+        supabase.from('photo_logs').select('id, image_url, caption, created_at').eq('project_id', project.id)
+          .not('image_url', 'is', null).order('created_at', { ascending: false }).limit(6),
+      ]);
+      const sorted = sortLog(log);
+      const ids = [...new Set(sorted.flatMap((u) => u.photo_ids ?? []))];
+      const { data: ph } = ids.length
+        ? await supabase.from('photo_logs').select('id, image_url, caption, created_at').in('id', ids)
+        : { data: [] };
+      if (!live) return;
+      setUpdate(sorted[0] ?? null);
+      setHistory(sorted.slice(1));
+      setPhotos(Object.fromEntries((ph ?? []).map((p) => [p.id, p])));
+      setRecentPhotos(recent ?? []);
       setPendingOrders(count ?? 0);
       setLoading(false);
-    });
+    })();
+    return () => { live = false; };
   }, [project?.id]);
+
+  const photosOf = (u) => (u?.photo_ids ?? []).map((id) => photos[id]).filter(Boolean);
 
   if (!project) {
     return <NoProjectSelected isAdmin={isAdmin} onNavigate={() => dispatch({ type: 'SET_PAGE', page: 'home' })} />;
@@ -352,7 +401,7 @@ export default function ClientPortal() {
         <h2 className="text-2xl font-bold" style={{ color: '#002147' }}>{project.project_name}</h2>
         <p className="text-sm mt-1" style={{ color: '#6B7280' }}>
           {clientName} · {project.label}
-          {update && ` · Last updated ${new Date(update.updated_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`}
+          {update && ` · Latest update: ${update.week_of ? weekLabel(update.week_of) : new Date(update.updated_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`}
         </p>
       </div>
 
@@ -459,6 +508,14 @@ export default function ClientPortal() {
                   </div>
                 )}
 
+                {/* This week's photos */}
+                {photosOf(update).length > 0 && (
+                  <div className="rounded-2xl p-6" style={{ backgroundColor: '#fff', border: '1.5px solid #E8E6E1', boxShadow: '0 2px 12px rgba(0,33,71,0.06)' }}>
+                    <h3 className="font-bold text-base mb-4" style={{ color: '#002147' }}>This Week's Photos</h3>
+                    <UpdatePhotos photos={photosOf(update)} size={104} />
+                  </div>
+                )}
+
                 {/* Next week + note */}
                 {(update.next_week_goal || update.contractor_note) && (
                   <div className="rounded-2xl p-6" style={{ backgroundColor: '#fff', border: '1.5px solid #E8E6E1', boxShadow: '0 2px 12px rgba(0,33,71,0.06)' }}>
@@ -504,7 +561,10 @@ export default function ClientPortal() {
             </div>
           )}
 
-          {/* Photo gallery placeholder */}
+          {/* Earlier weekly updates */}
+          {history.length > 0 && <PastUpdates history={history} photosOf={photosOf} />}
+
+          {/* Recent photos from the Photo Log */}
           <div className="mt-8 rounded-2xl p-6" style={{ backgroundColor: '#fff', border: '1.5px solid #E8E6E1', boxShadow: '0 2px 12px rgba(0,33,71,0.06)' }}>
             <div className="flex items-center justify-between mb-5">
               <h3 className="font-bold text-base" style={{ color: '#002147' }}>Progress Gallery</h3>
@@ -513,19 +573,9 @@ export default function ClientPortal() {
                 View all →
               </button>
             </div>
-            <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-              {GALLERY_GRADIENTS.map((gradient, i) => (
-                <div key={i} className="relative rounded-xl overflow-hidden cursor-pointer group" style={{ aspectRatio: '1', background: gradient }}>
-                  <div className="absolute inset-0 flex items-center justify-center">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
-                      <circle cx="12" cy="13" r="4" />
-                    </svg>
-                  </div>
-                </div>
-              ))}
-            </div>
-            <p className="text-xs text-center mt-3" style={{ color: '#9CA3AF' }}>Photo log coming soon · Go to Photo Log for full feed</p>
+            {recentPhotos.length > 0
+              ? <UpdatePhotos photos={recentPhotos} size={120} />
+              : <p className="text-sm" style={{ color: '#9CA3AF' }}>No photos yet — progress photos will appear here as the work moves along.</p>}
           </div>
 
           {/* Design Selections — show approved/pending/declined specs with client actions */}

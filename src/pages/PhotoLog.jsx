@@ -3,8 +3,9 @@ import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
 import { selectProjects } from '../lib/projectList';
 import ProjectOptions from '../components/ProjectOptions';
+import { PHOTO_CATEGORIES } from '../utils/weeklyUpdates';
 
-const CATEGORIES = ['All', 'Demo', 'Framing', 'Plumbing', 'Electrical', 'Tile', 'Cabinets', 'Finishing'];
+const CATEGORIES = ['All', ...PHOTO_CATEGORIES];
 
 const CARD_GRADIENTS = [
   'linear-gradient(135deg,#1E3A5F 0%,#2E6DAA 100%)',
