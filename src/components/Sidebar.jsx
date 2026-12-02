@@ -13,7 +13,7 @@ const NAV_SECTIONS = [
   { title: 'Home',          items: [['home', 'Dashboard']] },
   { title: 'Sales',         items: [['manage-clients', 'Clients'], ['questionnaires', 'Questionnaires'], ['proposals', 'Proposals'], ['contracts', 'Contracts'], ['welcome-package', 'Welcome Package']] },
   { title: 'Estimating',    items: [['remodel-budget', 'Remodel Estimates'], ['new-home-budget', 'New Home Estimates'], ['cost-catalog', 'Cost Catalog']] },
-  { title: 'Projects',      items: [['schedule', 'Schedule'], ['subcontractors', 'Subcontractors'], ['weekly-updates', 'Progress Updates'], ['photo-log', 'Photos'], ['designer-workspace', 'Selections'], ['approvals', 'Change Orders']] },
+  { title: 'Projects',      items: [['schedule', 'Schedule'], ['subcontractors', 'Subcontractors'], ['weekly-updates', 'Progress Updates'], ['photo-log', 'Photos'], ['designer-workspace', 'Selections'], ['approvals', 'Change Orders'], ['payments', 'Payments']] },
   { title: 'Communication', items: [['messages', 'Messages'], ['client-portal', 'Client Portal']] },
   { title: 'Help',          items: [['readme', 'User Guide']] },
 ];
@@ -175,6 +175,18 @@ const CONTRACTOR_TOOLS = [
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
         <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
         <polyline points="14 2 14 8 20 8" /><polyline points="9 15 11 17 15 13" />
+      </svg>
+    ),
+  },
+  {
+    // What is left to collect from the client (QuickBooks stays the money system).
+    label: 'Payments',
+    page: 'payments',
+    adminOnly: true,
+    badge: null,
+    icon: (
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <rect x="2" y="5" width="20" height="14" rx="2" /><line x1="2" y1="10" x2="22" y2="10" /><line x1="6" y1="15" x2="10" y2="15" />
       </svg>
     ),
   },

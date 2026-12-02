@@ -96,6 +96,17 @@ export default function ProjectSelector() {
     fetchProjects();
   }, [isAuthenticated, isAdmin]);
 
+  // "Owed to you": payments marked Invoiced on Projects → Payments (migration 063).
+  // Silent when the table is not there yet.
+  const [owed, setOwed] = useState(null);
+  useEffect(() => {
+    if (!isAuthenticated || !isAdmin) return;
+    supabase.from('client_payments').select('amount, project_id').eq('status', 'invoiced').then(({ data, error }) => {
+      if (error || !data) return;
+      setOwed({ total: data.reduce((s, r) => s + (Number(r.amount) || 0), 0), projects: new Set(data.map((r) => r.project_id)).size });
+    });
+  }, [isAuthenticated, isAdmin]);
+
   function openDbProject(project) {
     dispatch({ type: 'SET_DB_PROJECT', project });
   }
@@ -167,6 +178,20 @@ export default function ProjectSelector() {
           New Project
         </button>
       </div>
+
+      {owed && owed.total > 0 && (
+        <button type="button" onClick={() => dispatch({ type: 'SET_PAGE', page: 'payments' })} data-testid="owed-card"
+          className="w-full sm:w-auto text-left rounded-2xl px-5 py-3 mb-6 focus:outline-none"
+          style={{ backgroundColor: '#FFFBEB', border: '1.5px solid #FDE68A' }}>
+          <p className="text-[11px] font-bold uppercase tracking-wider" style={{ color: '#92400E' }}>Owed to you</p>
+          <p className="text-xl font-extrabold" style={{ color: '#002147' }}>
+            ${owed.total.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+          </p>
+          <p className="text-xs" style={{ color: '#6B7280' }}>
+            Invoiced, not paid yet · {owed.projects} project{owed.projects === 1 ? '' : 's'} · View payments →
+          </p>
+        </button>
+      )}
 
       {loadingProjects ? (
         <div className="flex items-center gap-3 py-10 justify-center">
