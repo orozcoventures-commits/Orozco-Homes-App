@@ -19,6 +19,17 @@ const card = { backgroundColor: '#fff', border: '1.5px solid #E8E6E1', boxShadow
 const box = { border: '1px solid #D1D5DB', color: '#1F2937', backgroundColor: '#fff' };
 const fmt = (n) => `${n < 0 ? '−' : ''}$${Math.abs(Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const today = () => new Date().toLocaleDateString('en-CA');
+const CONTRACT_STATE = {
+  draft: 'still a draft',
+  sent: 'sent, but not signed in the app yet',
+};
+const contractName = (c) => `Construction Agreement${c.client_name ? ` for ${c.client_name}` : ''}${c.created_at ? ` (${fmtLongDate(String(c.created_at).slice(0, 10))})` : ''}`;
+const SCHEDULE_TEMPLATE = [
+  { kind: 'deposit', label: 'Deposit' },
+  { kind: 'draw', label: 'Draw 1' },
+  { kind: 'draw', label: 'Draw 2' },
+  { kind: 'final', label: 'Final payment (substantial completion)' },
+];
 const missingTable = (error) => /client_payments|schema cache|does not exist/i.test(error?.message ?? '');
 
 function Stat({ label, value, color, testid }) {
@@ -45,8 +56,8 @@ function PaymentRow({ row, onSave, onDelete }) {
       <td className="py-2 pr-2 align-top">
         <textarea value={label} onChange={(e) => setLabel(e.target.value.replace(/\n/g, ' ').slice(0, 200))} aria-label="Payment description"
           onBlur={() => label.trim() && label !== row.label && onSave(row, { label: label.trim() })}
-          rows={label.length > 28 ? 2 : 1}
-          className="w-full text-sm font-semibold px-2 py-1 rounded-md resize-none focus:outline-none" style={{ ...box, color: NAVY, borderColor: 'transparent', minWidth: 200 }} />
+          rows={label.length > 40 ? 2 : 1}
+          className="w-full text-sm font-semibold px-2 py-1 rounded-md resize-none focus:outline-none" style={{ ...box, color: NAVY, borderColor: '#E5E7EB', minWidth: 200 }} />
         {row.kind === 'change_order' && <span className="block text-[11px] px-2" style={{ color: '#9CA3AF' }}>From an approved change order</span>}
       </td>
       <td className="py-2 pr-2 align-top w-28">
@@ -91,31 +102,71 @@ function PaymentRow({ row, onSave, onDelete }) {
   );
 }
 
+// Type payments once, then save: the starting schedule when there is no
+// contract in the app, or one more payment ("+ Add a payment").
+function PaymentForm({ start, submitLabel, busy, onSubmit, onCancel }) {
+  const [lines, setLines] = useState(start.map((l) => ({ ...l, amount: '' })));
+  const set = (i, patch) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
+  const ready = lines.filter((l) => l.label.trim() && toMoney(l.amount) !== 0);
+  const total = ready.reduce((sum, l) => sum + toMoney(l.amount), 0);
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); if (ready.length) onSubmit(ready); }} className="space-y-2" data-testid="payment-form">
+      {lines.map((l, i) => (
+        <div key={i} className="flex flex-wrap sm:flex-nowrap gap-2">
+          <input value={l.label} onChange={(e) => set(i, { label: e.target.value.slice(0, 200) })} placeholder="Description (e.g. Deposit)"
+            aria-label={`Description ${i + 1}`} className="flex-1 min-w-0 text-sm px-3 py-2 rounded-lg focus:outline-none" style={box} />
+          <div className="relative w-full sm:w-40">
+            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm" style={{ color: '#9CA3AF' }}>$</span>
+            <input value={l.amount} onChange={(e) => set(i, { amount: e.target.value.replace(/[^0-9.,-]/g, '') })} inputMode="decimal" placeholder="0.00"
+              aria-label={`Amount ${i + 1}`} className="w-full text-sm text-right pl-6 pr-3 py-2 rounded-lg focus:outline-none" style={box} />
+          </div>
+        </div>
+      ))}
+      <div className="flex flex-wrap items-center gap-3 pt-1">
+        <button type="submit" disabled={busy || !ready.length} className="px-4 py-2 rounded-xl text-sm font-bold disabled:opacity-50" style={{ backgroundColor: NAVY, color: GOLD }}>
+          {submitLabel}
+        </button>
+        {onCancel && <button type="button" onClick={onCancel} className="text-xs font-semibold underline" style={{ color: '#6B7280' }}>Cancel</button>}
+        {lines.length > 1 && <span className="text-xs" style={{ color: '#6B7280' }}>Total <b style={{ color: NAVY }}>{fmt(total)}</b> — leave a line empty to skip it.</span>}
+      </div>
+    </form>
+  );
+}
+
 export default function Payments() {
   const { state } = useProject();
   const [projects, setProjects] = useState(null);
   const [projectId, setProjectId] = useState(state.activeDbProject?.id ?? '');
-  const [data, setData] = useState(null);   // { project, rows, contract, missing }
+  const [data, setData] = useState(null);   // { project, rows, contracts, missing }
   const [msg, setMsg] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [manual, setManual] = useState(false);
 
   useEffect(() => {
-    selectProjects('id, project_name').then(({ data: list }) => setProjects(list ?? []));
+    selectProjects('id, project_name, managed_client_id').then(({ data: list }) => setProjects(list ?? []));
   }, []);
 
+  const clientId = projects?.find((p) => p.id === projectId)?.managed_client_id ?? null;
+
   useEffect(() => {
-    if (!projectId) return undefined;
+    if (!projectId || !projects) return undefined;
     let live = true;
     (async () => {
+      // Contracts for this project, plus ones for the same client that were
+      // never linked to a project. Voided and declined ones are ignored.
+      let conQ = supabase.from('contracts')
+        .select('id, status, client_name, form_data, sent_snapshot, signed_on_paper, client_signed_at, contractor_signed_at, created_at')
+        .not('status', 'in', '(voided,declined)').order('created_at', { ascending: false });
+      conQ = clientId ? conQ.or(`project_id.eq.${projectId},and(project_id.is.null,managed_client_id.eq.${clientId})`) : conQ.eq('project_id', projectId);
       const [pay, con, cos] = await Promise.all([
         supabase.from('client_payments').select('*').eq('project_id', projectId).order('sort').order('created_at'),
-        supabase.from('contracts').select('id, status, form_data, sent_snapshot, client_signed_at, contractor_signed_at, created_at')
-          .eq('project_id', projectId).in('status', ['client_signed', 'signed']).order('created_at', { ascending: false }).limit(1),
+        conQ,
         supabase.from('change_works').select('id, title, original_cost, new_cost, approved_at').eq('project_id', projectId).eq('status', 'approved'),
       ]);
       if (!live) return;
       if (pay.error) {
-        setData({ project: projectId, rows: [], contract: null, missing: missingTable(pay.error) });
+        setData({ project: projectId, rows: [], contracts: [], missing: missingTable(pay.error) });
         if (!missingTable(pay.error)) setMsg({ status: 'error', text: `Could not load payments: ${pay.error.message}` });
         return;
       }
@@ -134,21 +185,26 @@ export default function Payments() {
           rows = again.data ?? rows;
         } else rows = [...rows, ...(added ?? [])];
       }
-      setData({ project: projectId, rows, contract: con.data?.[0] ?? null, missing: false });
+      setData({ project: projectId, rows, contracts: con.data ?? [], missing: false });
       setMsg(newCos.length ? { status: 'ok', text: `Added ${newCos.length} approved change order${newCos.length > 1 ? 's' : ''} to the schedule.` } : null);
     })();
     return () => { live = false; };
-  }, [projectId]);
+  }, [projectId, projects, clientId]);
 
   const current = data?.project === projectId ? data : null;
   const rows = current?.rows ?? [];
+  const contracts = current?.contracts ?? [];
   const sorted = [...rows].sort((a, b) => a.sort - b.sort || String(a.created_at).localeCompare(String(b.created_at)));
   const t = paymentTotals(rows);
-  const contract = current?.contract;
-  const cv = contractValues(contract);
-  const contractPrice = toMoney(cv.total_cost);
-  const fromContract = rows.filter((r) => r.contract_id === contract?.id).reduce((s, r) => s + (Number(r.amount) || 0), 0);
-  const scheduleOff = contract && rows.some((r) => r.contract_id === contract.id) && Math.abs(fromContract - contractPrice) > 0.5;
+  const isSigned = (c) => c.status === 'signed' || c.status === 'client_signed' || c.signed_on_paper;
+  // The contract the schedule came from; else the latest signed one; else the latest one.
+  const usedId = rows.find((r) => r.contract_id)?.contract_id;
+  const contract = contracts.find((c) => c.id === usedId) ?? contracts.find(isSigned) ?? contracts[0] ?? null;
+  const usedContract = contract && rows.some((r) => r.contract_id === contract.id);
+  const contractPrice = toMoney(contractValues(contract).total_cost);
+  const fromContract = rows.filter((r) => r.contract_id === contract?.id).reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+  const scheduleOff = usedContract && contractPrice > 0 && Math.abs(fromContract - contractPrice) > 0.5;
+  const hasSchedule = rows.some((r) => r.kind !== 'change_order');
 
   const put = (row) => setData((d) => ({ ...d, rows: d.rows.some((r) => r.id === row.id) ? d.rows.map((r) => (r.id === row.id ? row : r)) : [...d.rows, row] }));
   async function save(row, patch) {
@@ -166,16 +222,26 @@ export default function Payments() {
     setBusy(true);
     const { data: added, error } = await supabase.from('client_payments').insert(list).select('*');
     setBusy(false);
-    if (error) { setMsg({ status: 'error', text: missingTable(error) ? 'Not saved — run migration 063 in Supabase first.' : `Not saved: ${error.message}` }); return; }
+    if (error) { setMsg({ status: 'error', text: missingTable(error) ? 'Not saved — run migration 063 in Supabase first.' : `Not saved: ${error.message}` }); return false; }
     setData((d) => ({ ...d, rows: [...d.rows, ...(added ?? [])] }));
     setMsg({ status: 'ok', text: okText });
+    return true;
   }
   const fromContractRows = () => insert(rowsFromContract(contract, projectId), 'Payment schedule created from the contract.');
-  const addRow = () => insert([{ project_id: projectId, kind: 'other', label: 'New payment', amount: 0, sort: 900 }], 'Payment added — type its description and amount.');
+  const fromManual = async (lines) => {
+    const ok = await insert(lines.map((l, i) => ({ project_id: projectId, kind: l.kind ?? 'other', label: l.label.trim(), amount: toMoney(l.amount), sort: (i + 1) * 10 })), 'Payment schedule created.');
+    if (ok) setManual(false);
+  };
+  const addOne = async ([l]) => {
+    const ok = await insert([{ project_id: projectId, kind: 'other', label: l.label.trim(), amount: toMoney(l.amount), sort: 900 }], 'Payment added.');
+    if (ok) setAdding(false);
+  };
 
-  const signedNote = contract && (contract.status === 'signed'
-    ? `Construction Agreement fully signed${contract.contractor_signed_at ? ` on ${fmtLongDate(contract.contractor_signed_at.slice(0, 10))}` : ''}`
-    : `Construction Agreement signed by the client${contract.client_signed_at ? ` on ${fmtLongDate(contract.client_signed_at.slice(0, 10))}` : ''} — waiting for your countersignature`);
+  const contractNote = contract && `${contractName(contract)} — ${contract.status === 'signed'
+    ? `fully signed${contract.contractor_signed_at ? ` on ${fmtLongDate(contract.contractor_signed_at.slice(0, 10))}` : ''}`
+    : contract.status === 'client_signed' ? 'signed by the client, waiting for your countersignature'
+      : contract.signed_on_paper ? 'signed on paper' : CONTRACT_STATE[contract.status] ?? contract.status}`;
+  const msgLine = msg && <span role={msg.status === 'error' ? 'alert' : 'status'} className="text-xs font-semibold" style={{ color: msg.status === 'error' ? '#DC2626' : '#059669' }}>{msg.text}</span>;
 
   return (
     <div className="px-4 sm:px-6 py-8 max-w-5xl mx-auto" data-testid="payments-page">
@@ -185,7 +251,7 @@ export default function Payments() {
         What is left to collect from the client. Invoice and receive payments in QuickBooks, then mark them here.
       </p>
 
-      <select value={projectId} onChange={(e) => setProjectId(e.target.value)} aria-label="Project"
+      <select value={projectId} onChange={(e) => { setProjectId(e.target.value); setAdding(false); setManual(false); setMsg(null); }} aria-label="Project"
         className="w-full sm:w-96 text-sm px-3 py-2 rounded-xl mb-5 focus:outline-none" style={box}>
         <option value="">{projects ? 'Select a project…' : 'Loading projects…'}</option>
         {projects && <ProjectOptions projects={projects} />}
@@ -197,30 +263,57 @@ export default function Payments() {
         <p role="alert" className="text-sm font-semibold" style={{ color: '#DC2626' }}>Payments are not set up yet — run migration 063 in Supabase first.</p>
       ) : (
         <div className="space-y-4">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <Stat label="Contract + change orders" value={t.total} color={NAVY} testid="pay-total" />
-            <Stat label="Paid" value={t.paid} color="#166534" testid="pay-paid" />
-            <Stat label="Invoiced, waiting" value={t.invoiced} color="#92400E" testid="pay-invoiced" />
-            <Stat label="Left to collect" value={t.left} color={NAVY} testid="pay-left" />
-          </div>
+          {!hasSchedule && (
+            <div className="rounded-2xl p-5" style={{ ...card, borderColor: '#FDE68A' }} data-testid="start-card">
+              <p className="text-sm font-bold mb-1" style={{ color: NAVY }}>Start by creating the payment schedule</p>
+              {contract && !manual ? (
+                <>
+                  <p className="text-sm mb-3" style={{ color: '#6B7280' }}>
+                    Found a {contractNote}.{' '}
+                    {contractPrice > 0 && <>Contract price <b style={{ color: NAVY }}>{fmt(contractPrice)}</b>. </>}
+                    {!isSigned(contract) && 'Use its payments only if this is the version the client signed.'}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button type="button" disabled={busy} onClick={fromContractRows} className="px-4 py-2 rounded-xl text-sm font-bold disabled:opacity-60" style={{ backgroundColor: NAVY, color: GOLD }}>
+                      Use this contract’s payments
+                    </button>
+                    <button type="button" onClick={() => setManual(true)} className="text-xs font-semibold underline" style={{ color: '#0369A1' }}>Type the payments instead</button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p className="text-sm mb-3" style={{ color: '#6B7280' }}>
+                    {contract ? 'Type the payments from the signed contract.' : 'No Construction Agreement in the app for this project. Type the payments from the signed contract.'}
+                  </p>
+                  <PaymentForm start={SCHEDULE_TEMPLATE} submitLabel="Create payment schedule" busy={busy} onSubmit={fromManual}
+                    onCancel={contract ? () => setManual(false) : null} />
+                </>
+              )}
+              {msg && <div className="mt-2">{msgLine}</div>}
+            </div>
+          )}
 
-          <div className="rounded-2xl p-4" style={card}>
-            <p className="text-xs mb-3" style={{ color: '#6B7280' }}>
-              {contract ? <>{signedNote}. Contract price <b style={{ color: NAVY }}>{fmt(contractPrice)}</b>.</> : 'No signed Construction Agreement in the app for this project — add the payments by hand.'}
-            </p>
-            {scheduleOff && (
-              <p role="alert" className="text-xs font-semibold mb-3" style={{ color: '#B45309' }}>
-                The contract payments here add up to {fmt(fromContract)}, but the contract price is {fmt(contractPrice)}. Check the amounts.
-              </p>
-            )}
-            {contract && !rows.some((r) => r.contract_id === contract.id) && (
-              <button type="button" disabled={busy} onClick={fromContractRows} className="px-4 py-2 mb-3 rounded-xl text-sm font-bold disabled:opacity-60" style={{ backgroundColor: NAVY, color: GOLD }}>
-                Create payment schedule from the contract
-              </button>
-            )}
-            {sorted.length === 0 ? (
-              !contract && <p className="text-sm py-2" style={{ color: '#6B7280' }}>No payments yet.</p>
-            ) : (
+          {rows.length > 0 && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <Stat label="Contract + change orders" value={t.total} color={NAVY} testid="pay-total" />
+              <Stat label="Paid" value={t.paid} color="#166534" testid="pay-paid" />
+              <Stat label="Invoiced, waiting" value={t.invoiced} color="#92400E" testid="pay-invoiced" />
+              <Stat label="Left to collect" value={t.left} color={NAVY} testid="pay-left" />
+            </div>
+          )}
+
+          {rows.length > 0 && (
+            <div className="rounded-2xl p-4" style={card}>
+              {usedContract && (
+                <p className="text-xs mb-3" style={{ color: '#6B7280' }}>
+                  From the {contractNote}.{contractPrice > 0 && <> Contract price <b style={{ color: NAVY }}>{fmt(contractPrice)}</b>.</>}
+                </p>
+              )}
+              {scheduleOff && (
+                <p role="alert" className="text-xs font-semibold mb-3" style={{ color: '#B45309' }}>
+                  The contract payments here add up to {fmt(fromContract)}, but the contract price is {fmt(contractPrice)}. Check the amounts.
+                </p>
+              )}
               <div className="overflow-x-auto">
                 <table className="w-full text-sm" style={{ minWidth: 760 }}>
                   <thead>
@@ -238,12 +331,18 @@ export default function Payments() {
                   </tbody>
                 </table>
               </div>
-            )}
-            <div className="flex flex-wrap items-center gap-3 mt-3">
-              <button type="button" disabled={busy} onClick={addRow} className="text-xs font-bold underline disabled:opacity-60" style={{ color: '#0369A1' }}>+ Add a payment</button>
-              {msg && <span role={msg.status === 'error' ? 'alert' : 'status'} className="text-xs font-semibold" style={{ color: msg.status === 'error' ? '#DC2626' : '#059669' }}>{msg.text}</span>}
+              <div className="mt-3">
+                {adding ? (
+                  <div className="rounded-xl p-3" style={{ backgroundColor: '#F9F8F6' }}>
+                    <PaymentForm start={[{ kind: 'other', label: '' }]} submitLabel="Add" busy={busy} onSubmit={addOne} onCancel={() => setAdding(false)} />
+                  </div>
+                ) : hasSchedule && (
+                  <button type="button" onClick={() => { setAdding(true); setMsg(null); }} className="text-xs font-bold underline" style={{ color: '#0369A1' }}>+ Add a payment</button>
+                )}
+                {msg && hasSchedule && <div className="mt-2">{msgLine}</div>}
+              </div>
             </div>
-          </div>
+          )}
           <p className="text-xs" style={{ color: '#9CA3AF' }}>
             Approved change orders are added automatically (a credit shows as a negative amount). Mark a payment Invoiced when you send the QuickBooks invoice and Paid when it is received.
           </p>
