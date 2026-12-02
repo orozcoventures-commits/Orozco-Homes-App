@@ -12,6 +12,7 @@ import {
   CONTRACT_FIELDS,
   SECTION_LABELS,
   buildContractText,
+  WARRANTY_TERMS,
   fmtDollars,
   fmtDate,
 } from '../utils/contractHelpers';
@@ -350,7 +351,7 @@ export default function ContractBuilder() {
     if (!confirm(again
       ? 'Send this updated version to the client? It replaces the version they can see now.'
       : 'Send this contract to the client? They will see it in their portal and can sign it.')) return;
-    const saved = await persist({ status: 'sent', sent_at: new Date().toISOString(), sent_snapshot: { ...values, _prepared_on: todayISO() } });
+    const saved = await persist({ status: 'sent', sent_at: new Date().toISOString(), sent_snapshot: { ...values, _prepared_on: todayISO(), _warranty_terms: WARRANTY_TERMS } });
     if (saved) showToast('Sent. The client can review and sign it in their portal (Project PIN).');
   }
 
