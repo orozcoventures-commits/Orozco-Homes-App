@@ -781,7 +781,42 @@ export const REMODEL_CONFIGS = withSalesTax(withDesignPermits(BASE_REMODEL_CONFI
  * @param {string} projectTypeId
  */
 export function getProjectConfig(projectTypeId) {
-  return REMODEL_CONFIGS[projectTypeId] ?? null;
+  if (REMODEL_CONFIGS[projectTypeId]) return REMODEL_CONFIGS[projectTypeId];
+  const custom = parseCustomType(projectTypeId);
+  return custom ? { ...REMODEL_CONFIGS[custom.base], label: custom.fallbackLabel } : null;
+}
+
+// ── Your own project types ────────────────────────────────────────────────────
+// A project type you add (e.g. "Home Refresher") starts from one of the
+// built-in types, which gives it its lines and price formulas. Its id keeps
+// that built-in type: "custom--<built-in type>--<name>". Its name, category
+// and saved prices live in remodel_budget_templates (the "My template" table).
+const CUSTOM_PREFIX = 'custom--';
+
+const slugify = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+
+export function parseCustomType(typeId) {
+  if (typeof typeId !== 'string' || !typeId.startsWith(CUSTOM_PREFIX)) return null;
+  const rest = typeId.slice(CUSTOM_PREFIX.length);
+  const cut = rest.indexOf('--');
+  if (cut < 1) return null;
+  const base = rest.slice(0, cut);
+  const slug = rest.slice(cut + 2);
+  if (!REMODEL_CONFIGS[base] || !slug) return null;
+  const fallbackLabel = slug.split('-').filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
+  return { base, slug, fallbackLabel };
+}
+
+/** A new id for a project type named `name` that starts from built-in type `base` (fits the 60-character limit). */
+export function makeCustomTypeId(base, name, taken = []) {
+  if (!REMODEL_CONFIGS[base]) return null;
+  const head = `${CUSTOM_PREFIX}${base}--`;
+  const room = 60 - head.length - 3;
+  const slug = slugify(name).slice(0, room).replace(/-+$/, '');
+  if (!slug) return null;
+  let id = `${head}${slug}`;
+  for (let n = 2; taken.includes(id); n++) id = `${head}${slug}-${n}`;
+  return id;
 }
 
 /**
@@ -794,7 +829,7 @@ export function getProjectConfig(projectTypeId) {
  * @returns {{ [wbs: string]: number }}
  */
 export function computeBaseLineValues(projectTypeId, inputs, specLevel) {
-  const config = REMODEL_CONFIGS[projectTypeId];
+  const config = getProjectConfig(projectTypeId);
   if (!config) return {};
 
   const spec   = SPEC_LEVELS.includes(specLevel) ? specLevel : 'mid';

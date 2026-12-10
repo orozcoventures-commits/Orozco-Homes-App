@@ -5,6 +5,8 @@ import {
   SPEC_LEVELS,
   SPEC_LABELS,
   getProjectConfig,
+  parseCustomType,
+  makeCustomTypeId,
   computeBaseLineValues,
   DEFAULT_PCT_RATES,
   grossMarginAmount,
@@ -104,6 +106,31 @@ const divCostBudget = (div, lineVals) =>
 function fmt(n)    { return '$' + (Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 }); }
 function fmtD(n)   { return '$' + (Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 function fmtPct(n) { return ((Number(n) || 0) * 100).toFixed(1) + '%'; }
+
+// ── Your own project types ────────────────────────────────────────────────────
+// Saved in remodel_budget_templates with their name and category in
+// template_json (see parseCustomType in remodelBudgetCalculator.js).
+const MY_TYPES_GROUP = 'My Project Types';
+const NEW_TYPE = '__new_type__';   // the "+ Add a new project type…" choice
+const MAX_TYPE_NAME = 50;
+function customName(saved) {
+  const n = saved?.template?.name;
+  return typeof n === 'string' && n.trim() ? n.trim() : null;
+}
+// The Category list: the built-in groups plus your own types (in the category
+// you picked, or a new one). The current type is always listed.
+function buildProjectGroups(myTemplates, currentType) {
+  const groups = PROJECT_GROUPS.map((g) => ({ ...g, types: [...g.types] }));
+  const ids = Object.keys(myTemplates).filter((id) => parseCustomType(id));
+  if (parseCustomType(currentType) && !ids.includes(currentType)) ids.push(currentType);
+  for (const id of ids.sort((a, b) => (customName(myTemplates[a]) ?? a).localeCompare(customName(myTemplates[b]) ?? b))) {
+    const wanted = String(myTemplates[id]?.template?.group ?? '').trim() || MY_TYPES_GROUP;
+    let g = groups.find((x) => x.label.toLowerCase() === wanted.toLowerCase());
+    if (!g) { g = { label: wanted, types: [] }; groups.push(g); }
+    g.types.push(id);
+  }
+  return groups;
+}
 
 function defaultInputs(projectTypeId) {
   const config = getProjectConfig(projectTypeId);
@@ -1382,6 +1409,83 @@ function SubsMaterialsView({ data, onTradeChange, scope, subs, sheets, bids, agr
   );
 }
 
+// ── "+ Add a new project type" form ───────────────────────────────────────────
+function AddProjectTypeForm({ groups, currentGroup, currentLabel, takenNames, builtIns, onCancel, onCreate }) {
+  const [name, setName] = useState('');
+  const [group, setGroup] = useState(currentGroup ?? groups[0] ?? '');
+  const [newGroup, setNewGroup] = useState('');
+  const [from, setFrom] = useState('current');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const isNewGroup = group === NEW_TYPE;
+  const field = { backgroundColor: '#fff', border: '1.5px solid #E5E7EB', color: '#002147' };
+
+  async function submit(e) {
+    e.preventDefault();
+    const n = name.trim().replace(/\s+/g, ' ');
+    const g = (isNewGroup ? newGroup : group).trim().replace(/\s+/g, ' ');
+    if (!n) { setErr('Type a name for the project type.'); return; }
+    if (!g) { setErr('Type a name for the new category.'); return; }
+    if (takenNames.some((t) => t && t.toLowerCase() === n.toLowerCase())) { setErr(`"${n}" is already in the list. Pick it from the Project drop-down, or use another name.`); return; }
+    setBusy(true); setErr('');
+    const problem = await onCreate({ name: n, group: g, from });
+    setBusy(false);
+    if (problem) setErr(problem);
+  }
+
+  return (
+    <form onSubmit={submit} className="mt-4 rounded-xl p-4 space-y-3" data-testid="add-project-type"
+      style={{ backgroundColor: '#F0F9FF', border: '1.5px solid #BAE6FD' }}>
+      <p className="text-sm font-bold" style={{ color: '#002147' }}>Add a new project type</p>
+      <div className="grid sm:grid-cols-2 gap-3">
+        <div>
+          <label htmlFor="rb-new-type-name" className="block text-xs font-semibold mb-1" style={{ color: '#374151' }}>Name</label>
+          <input id="rb-new-type-name" value={name} maxLength={MAX_TYPE_NAME} autoFocus
+            onChange={(e) => { setName(e.target.value); setErr(''); }} placeholder="e.g. Home Refresher"
+            className="w-full px-3 py-2 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sky-300" style={field} />
+        </div>
+        <div>
+          <label htmlFor="rb-new-type-group" className="block text-xs font-semibold mb-1" style={{ color: '#374151' }}>Category</label>
+          <select id="rb-new-type-group" value={group} onChange={(e) => setGroup(e.target.value)}
+            className="w-full px-3 py-2 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sky-300" style={field}>
+            {groups.map((g) => <option key={g} value={g}>{g}</option>)}
+            <option value={NEW_TYPE}>+ New category…</option>
+          </select>
+          {isNewGroup && (
+            <input aria-label="New category name" value={newGroup} maxLength={MAX_TYPE_NAME}
+              onChange={(e) => setNewGroup(e.target.value)} placeholder="e.g. Whole Home"
+              className="w-full mt-2 px-3 py-2 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sky-300" style={field} />
+          )}
+        </div>
+      </div>
+      <div>
+        <label htmlFor="rb-new-type-from" className="block text-xs font-semibold mb-1" style={{ color: '#374151' }}>Start it from</label>
+        <select id="rb-new-type-from" value={from} onChange={(e) => setFrom(e.target.value)}
+          className="w-full px-3 py-2 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sky-300" style={field}>
+          <option value="current">This estimate as it is now ({currentLabel}) — keeps its lines, prices and margin</option>
+          {builtIns.map((g) => (
+            <optgroup key={g.label} label={g.label}>
+              {g.types.map((t) => <option key={t.id} value={t.id}>{t.label} — built-in prices</option>)}
+            </optgroup>
+          ))}
+        </select>
+        <p className="text-xs mt-1" style={{ color: '#6B7280' }}>
+          You can add, rename or remove lines afterward, then click “Update” to keep those changes for future budgets.
+        </p>
+      </div>
+      {err && <p role="alert" className="text-xs font-semibold" style={{ color: '#DC2626' }}>{err}</p>}
+      <div className="flex gap-2">
+        <button type="submit" disabled={busy}
+          className="px-4 py-2 rounded-lg text-sm font-bold disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-sky-300"
+          style={{ backgroundColor: '#002147', color: '#fff' }}>{busy ? 'Adding…' : 'Add project type'}</button>
+        <button type="button" onClick={onCancel}
+          className="px-4 py-2 rounded-lg text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-sky-300"
+          style={{ border: '1px solid #D1D5DB', color: '#374151', backgroundColor: '#fff' }}>Cancel</button>
+      </div>
+    </form>
+  );
+}
+
 export default function RemodelBudget() {
   const { state: projectState, dispatch } = useProject();
   // Used only to pre-populate the picker when admin arrives from a project view
@@ -1673,7 +1777,14 @@ export default function RemodelBudget() {
 
   // ── Derived config ──────────────────────────────────────────────────────────
   // The project type's lines with this budget's added / renamed / removed lines.
-  const config = useMemo(() => applyLayout(getProjectConfig(projectType), layout), [projectType, layout]);
+  // Your own project types (e.g. "Home Refresher") show the name you gave them.
+  const [myTemplates,    setMyTemplates]    = useState({});      // project_type → { template, updatedAt }
+  const typeLabel = (typeId) => customName(myTemplates[typeId]) ?? getProjectConfig(typeId)?.label ?? TYPE_BUTTON_LABELS[typeId] ?? typeId;
+  const config = useMemo(() => {
+    const cfg = applyLayout(getProjectConfig(projectType), layout);
+    const name = customName(myTemplates[projectType]);
+    return cfg && name ? { ...cfg, label: name } : cfg;
+  }, [projectType, layout, myTemplates]);
 
   const resolvedOpenDivs = useMemo(() => {
     if (!config) return {};
@@ -1686,7 +1797,6 @@ export default function RemodelBudget() {
   // budgets of that type start from it. Typed prices on built-in lines are kept
   // as adjustments (× the built-in price), so they follow the job size.
   // Size, actuals, scopes and subcontractors stay with each budget.
-  const [myTemplates,    setMyTemplates]    = useState({});      // project_type → { template, updatedAt }
   const [templateMsg,    setTemplateMsg]    = useState(null);    // { status, msg }
   useEffect(() => {
     let live = true;
@@ -1757,7 +1867,9 @@ export default function RemodelBudget() {
     : `Not saved: ${error?.message ?? 'unknown error'}`);
   async function saveMyTemplate() {
     if (myTemplates[projectType] && !confirm(`Replace your saved template for ${config.label} with this budget's setup?`)) return;
-    const template = buildTemplate();
+    const saved = myTemplates[projectType]?.template;
+    const template = parseCustomType(projectType) && saved
+      ? { ...buildTemplate(), name: saved.name, group: saved.group } : buildTemplate();
     setTemplateMsg({ status: 'saving', msg: 'Saving…' });
     const { error } = await supabase.from('remodel_budget_templates')
       .upsert({ project_type: projectType, template_json: template }, { onConflict: 'project_type' });
@@ -1772,17 +1884,47 @@ export default function RemodelBudget() {
     setTemplateMsg({ status: 'saved', msg: 'Your template was applied to this budget.' });
   }
   async function deleteMyTemplate() {
-    if (!myTemplates[projectType] || !confirm(`Delete your template for ${config.label}? New budgets will start from the Orozco Homes built-in prices. Budgets already made don't change.`)) return;
+    const question = parseCustomType(projectType)
+      ? `Delete your project type "${config.label}"? It will no longer be in the Project list for new budgets. Budgets already made with it don't change.`
+      : `Delete your template for ${config.label}? New budgets will start from the Orozco Homes built-in prices. Budgets already made don't change.`;
+    if (!myTemplates[projectType] || !confirm(question)) return;
     const { error } = await supabase.from('remodel_budget_templates').delete().eq('project_type', projectType);
     if (error) { setTemplateMsg({ status: 'error', msg: templateErr(error).replace('Not saved', 'Not deleted') }); return; }
     setMyTemplates((t) => { const n = { ...t }; delete n[projectType]; return n; });
-    setTemplateMsg({ status: 'saved', msg: 'Template deleted.' });
+    setTemplateMsg({ status: 'saved', msg: parseCustomType(projectType) ? 'Project type deleted.' : 'Template deleted.' });
+  }
+
+  // ── Add your own project type ───────────────────────────────────────────────
+  // Named and put in a category by you. It starts from this estimate as it is
+  // now (its lines, prices and margin), or from a built-in type's prices.
+  const [addingType, setAddingType] = useState(false);
+  async function createProjectType({ name, group, from }) {
+    const fromCurrent = from === 'current';
+    const base = fromCurrent ? (parseCustomType(projectType)?.base ?? projectType) : from;
+    const id = makeCustomTypeId(base, name, Object.keys(myTemplates));
+    if (!id) return 'Type a name with letters or numbers.';
+    if (!fromCurrent && !layoutIsEmpty(layout)
+      && !confirm('Starting from a built-in type gives this estimate a new list of lines. Your added, renamed and removed lines will be cleared. Continue?')) return null;
+    const template = fromCurrent
+      ? { ...buildTemplate(), name, group }
+      : { version: 1, specLevel: 'mid', pctRates: DEFAULT_PCT_RATES, layout: {}, amounts: {}, name, group };
+    const { error } = await supabase.from('remodel_budget_templates')
+      .insert({ project_type: id, template_json: template });
+    if (error) return templateErr(error);
+    const next = { ...myTemplates, [id]: { template, updatedAt: new Date().toISOString() } };
+    setMyTemplates(next);
+    if (fromCurrent) { setProjectType(id); setAddingType(false); }   // same lines: keep everything
+    else changeProjectType(id, { confirmed: true, templates: next });
+    setTemplateMsg({ status: 'saved', msg: `"${name}" added. Pick it under ${group} for future budgets.` });
+    return null;
   }
 
   // ── Project type change ─────────────────────────────────────────────────────
-  function changeProjectType(typeId) {
-    if (typeId !== projectType && !layoutIsEmpty(layout)
+  function changeProjectType(typeId, { confirmed = false, templates = myTemplates } = {}) {
+    if (typeId === NEW_TYPE) { setAddingType(true); return; }
+    if (!confirmed && typeId !== projectType && !layoutIsEmpty(layout)
       && !confirm('Changing the project type starts a new list of lines. Your added, renamed and removed lines will be cleared. Continue?')) return;
+    setAddingType(false);
     setLayout((l) => ({ ...EMPTY_LAYOUT, scopes: l.scopes ?? {}, subs: l.subs ?? {} }));   // scopes and subs are per trade, not per line
     setProjectType(typeId);
     setInputs(defaultInputs(typeId));
@@ -1790,7 +1932,7 @@ export default function RemodelBudget() {
     setUserVals({});
     setOverrideFlags({});
     setTemplateMsg(null);
-    if (myTemplates[typeId]) applyTemplate(typeId, myTemplates[typeId].template, layout);   // start from "My template"
+    if (templates[typeId]) applyTemplate(typeId, templates[typeId].template, layout);   // start from "My template"
     const cfg = getProjectConfig(typeId);
     if (cfg) setOpenDivs(Object.fromEntries(cfg.divisions.map((d) => [d.key, true])));
   }
@@ -2214,7 +2356,8 @@ export default function RemodelBudget() {
   function toggleDiv(key)              { setOpenDivs((p) => ({ ...p, [key]: !(resolvedOpenDivs[key] ?? true) })); }
 
   // The Project Type drop-downs show the group that holds the current type.
-  const currentGroup = PROJECT_GROUPS.find((g) => g.types.includes(projectType)) ?? PROJECT_GROUPS[0];
+  const projectGroups = buildProjectGroups(myTemplates, projectType);
+  const currentGroup = projectGroups.find((g) => g.types.includes(projectType)) ?? projectGroups[0];
   const hasOverrides = Object.entries(overrideFlags).some(([w, on]) => on && !isCustomWbs(w)) || Object.keys(layout.factors ?? {}).length > 0;
   const showActuals  = !!currentProjectId && actualsOn;
   const actualByType = Object.entries(actualParts).reduce((acc, [wbs, p]) => {
@@ -2402,7 +2545,7 @@ export default function RemodelBudget() {
   // ── Export to print window ──────────────────────────────────────────────────
   function handleExport() {
     const dateStr        = new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
-    const projectTypeName = TYPE_BUTTON_LABELS[projectType] ?? projectType;
+    const projectTypeName = typeLabel(projectType);
 
     let specsTableHTML = '';
     if (approvedSpecs.length > 0) {
@@ -2939,12 +3082,14 @@ ${sheets}
             <label htmlFor="rb-category" className="block text-xs font-semibold mb-1.5" style={{ color: '#374151' }}>Category</label>
             <select id="rb-category" value={currentGroup?.label ?? ''}
               onChange={(e) => {
-                const group = PROJECT_GROUPS.find((g) => g.label === e.target.value);
+                if (e.target.value === NEW_TYPE) { setAddingType(true); return; }
+                const group = projectGroups.find((g) => g.label === e.target.value);
                 if (group) changeProjectType(group.types[0]);
               }}
               className="w-full px-3 py-2.5 rounded-xl text-sm font-semibold focus:outline-none"
               style={{ backgroundColor: '#F9FAFB', border: '1.5px solid #E5E7EB', color: '#002147' }}>
-              {PROJECT_GROUPS.map((g) => <option key={g.label} value={g.label}>{g.label}</option>)}
+              {projectGroups.map((g) => <option key={g.label} value={g.label}>{g.label}</option>)}
+              <option value={NEW_TYPE}>+ Add a new project type…</option>
             </select>
           </div>
           <div>
@@ -2953,14 +3098,36 @@ ${sheets}
               className="w-full px-3 py-2.5 rounded-xl text-sm font-semibold focus:outline-none"
               style={{ backgroundColor: '#F9FAFB', border: '1.5px solid #E5E7EB', color: '#002147' }}>
               {(currentGroup?.types ?? []).map((typeId) => (
-                <option key={typeId} value={typeId}>{getProjectConfig(typeId)?.label ?? TYPE_BUTTON_LABELS[typeId]}{myTemplates[typeId] ? ' — my template' : ''}</option>
+                <option key={typeId} value={typeId}>{typeLabel(typeId)}{myTemplates[typeId] && !parseCustomType(typeId) ? ' — my template' : ''}</option>
               ))}
+              <option value={NEW_TYPE}>+ Add a new project type…</option>
             </select>
           </div>
         </div>
+        {addingType ? (
+          <AddProjectTypeForm
+            groups={projectGroups.map((g) => g.label)}
+            currentGroup={currentGroup?.label}
+            currentLabel={config?.label}
+            takenNames={[...Object.values(myTemplates).map(customName), ...projectGroups.flatMap((g) => g.types).map((t) => typeLabel(t))]}
+            builtIns={PROJECT_GROUPS.map((g) => ({ label: g.label, types: g.types.filter((t) => getProjectConfig(t)).map((t) => ({ id: t, label: typeLabel(t) })) }))}
+            onCancel={() => setAddingType(false)}
+            onCreate={createProjectType}
+          />
+        ) : (
+          <button type="button" onClick={() => setAddingType(true)}
+            className="mt-2 text-xs font-semibold hover:underline focus:outline-none focus:ring-2 focus:ring-sky-300 rounded"
+            style={{ color: '#0369A1' }}>
+            Don't see your project type? + Add a new project type
+          </button>
+        )}
         {/* My template for this project type */}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 mt-4 pt-4 text-xs" style={{ borderTop: '1px solid #F3F4F6' }} data-testid="my-template">
-          {myTemplates[projectType] ? (
+          {parseCustomType(projectType) && myTemplates[projectType] ? (
+            <span style={{ color: '#059669' }} className="font-semibold">
+              ✓ Your project type: {config.label} (built from {getProjectConfig(parseCustomType(projectType).base)?.label})
+            </span>
+          ) : myTemplates[projectType] ? (
             <span style={{ color: '#059669' }} className="font-semibold">
               ✓ My template saved for {config.label}
               {myTemplates[projectType].updatedAt ? ` (${new Date(myTemplates[projectType].updatedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })})` : ''}
@@ -2971,7 +3138,7 @@ ${sheets}
           <button type="button" onClick={saveMyTemplate} disabled={templateMsg?.status === 'saving'}
             className="px-3 py-1.5 rounded-lg font-bold focus:outline-none focus:ring-2 focus:ring-sky-300 disabled:opacity-60"
             style={{ backgroundColor: '#002147', color: '#fff' }}>
-            {myTemplates[projectType] ? 'Update my template' : 'Save as my template'}
+            {parseCustomType(projectType) && myTemplates[projectType] ? `Update ${config.label}` : myTemplates[projectType] ? 'Update my template' : 'Save as my template'}
           </button>
           {myTemplates[projectType] && (
             <>
@@ -2981,7 +3148,7 @@ ${sheets}
                 Apply my template
               </button>
               <button type="button" onClick={deleteMyTemplate} className="font-semibold hover:underline focus:outline-none" style={{ color: '#9CA3AF' }}>
-                Delete template
+                {parseCustomType(projectType) ? 'Delete this project type' : 'Delete template'}
               </button>
             </>
           )}
