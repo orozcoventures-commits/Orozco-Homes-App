@@ -22,6 +22,7 @@ export default function CostCatalog() {
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('');
   const [toast, setToast] = useState('');
+  const [formOpen, setFormOpen] = useState(false);
 
   useEffect(() => {
     fetchCatalog().then(({ items: list, error }) => {
@@ -32,9 +33,14 @@ export default function CostCatalog() {
 
   const categories = useMemo(() => [...new Set((items ?? []).map((i) => i.category).filter(Boolean))].sort(), [items]);
   const shown = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return (items ?? []).filter((i) => (!category || i.category === category)
-      && (!q || `${i.name} ${i.category} ${i.notes} ${i.link ?? ''}`.toLowerCase().includes(q)));
+    // Every word you type must appear somewhere (name, category, notes, link,
+    // unit or price), in any order: "tile 12" finds "12x24 porcelain tile".
+    const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return (items ?? []).filter((i) => {
+      if (category && i.category !== category) return false;
+      const text = `${i.name} ${i.category} ${i.notes} ${i.link ?? ''} ${catalogUnitLabel(i.unit)} ${money(i.unit_cost)} ${i.unit_cost}`.toLowerCase();
+      return words.every((w) => text.includes(w));
+    });
   }, [items, search, category]);
 
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
@@ -52,11 +58,11 @@ export default function CostCatalog() {
       return [...rest, data].sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
     });
     setToast(editingId ? `Updated "${data.name}".` : `Added "${data.name}".`);
-    setForm(EMPTY_FORM); setEditingId(null);
+    setForm(EMPTY_FORM); setEditingId(null); setFormOpen(false);
   }
 
   function startEdit(item) {
-    setEditingId(item.id); setFormError('');
+    setEditingId(item.id); setFormError(''); setFormOpen(true);
     setForm({
       name: item.name, category: item.category, unit: item.unit, unit_cost: String(item.unit_cost),
       materials_pct: item.materials_pct == null ? '' : String(item.materials_pct), notes: item.notes, link: item.link ?? '',
@@ -88,7 +94,38 @@ export default function CostCatalog() {
       {loadError && <p role="alert" className="mb-4 text-sm font-semibold" style={{ color: '#DC2626' }}>{loadError}</p>}
       {toast && <p role="status" className="mb-4 text-sm font-semibold" style={{ color: '#059669' }}>{toast}</p>}
 
-      {/* Add / edit */}
+      {/* Search — the first thing on the page */}
+      <div className="rounded-2xl p-4 mb-4 flex flex-wrap items-center gap-3"
+        style={{ backgroundColor: '#fff', border: '1.5px solid #E8E6E1', boxShadow: '0 2px 12px rgba(0,33,71,0.05)' }}>
+        <div className="relative flex-1 min-w-[220px]">
+          <svg aria-hidden="true" viewBox="0 0 20 20" className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5" fill="none" stroke="#9CA3AF" strokeWidth="2">
+            <circle cx="8.5" cy="8.5" r="5.5" /><path d="M13 13l4 4" strokeLinecap="round" />
+          </svg>
+          <input type="text" enterKeyHint="search" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search catalog"
+            onKeyDown={(e) => { if (e.key === 'Escape') setSearch(''); }}
+            placeholder="Search a cost — item, category, supplier, price…"
+            className="w-full pl-10 pr-20 py-3 rounded-xl text-base focus:outline-none focus:ring-2 focus:ring-yellow-300"
+            style={{ ...inputStyle, borderColor: '#D4AF37' }} />
+          {search && (
+            <button type="button" onClick={() => setSearch('')}
+              className="absolute right-2 top-1/2 -translate-y-1/2 px-2 py-1 rounded-lg text-xs font-bold focus:outline-none focus:ring-2 focus:ring-yellow-300"
+              style={{ color: '#6B7280', backgroundColor: '#F3F4F6' }}>✕ Clear</button>
+          )}
+        </div>
+        <select value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Filter by category"
+          className="px-3 py-3 rounded-xl text-sm focus:outline-none" style={inputStyle}>
+          <option value="">All categories</option>
+          {categories.map((c) => <option key={c} value={c}>{c}</option>)}
+        </select>
+        <span className="text-xs" style={{ color: '#6B7280' }}>{items ? `${shown.length} of ${items.length} items` : ''}</span>
+        {!(formOpen || editingId) && (
+          <button type="button" onClick={() => setFormOpen(true)} className="px-4 py-3 rounded-xl text-sm font-bold"
+            style={{ backgroundColor: NAVY, color: '#D4AF37' }}>+ Add an item</button>
+        )}
+      </div>
+
+      {/* Add / edit (opens with "+ Add an item" or Edit) */}
+      {(formOpen || editingId) && (
       <form onSubmit={submit} className="rounded-2xl p-5 mb-6" style={{ backgroundColor: '#fff', border: '1.5px solid #E8E6E1', boxShadow: '0 2px 12px rgba(0,33,71,0.05)' }}>
         <p className="text-xs font-bold tracking-[0.14em] uppercase mb-3" style={{ color: NAVY }}>{editingId ? 'Edit item' : 'Add an item'}</p>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
@@ -131,32 +168,21 @@ export default function CostCatalog() {
           <button type="submit" disabled={saving} className="px-4 py-2 rounded-xl text-sm font-bold disabled:opacity-60" style={{ backgroundColor: NAVY, color: '#D4AF37' }}>
             {saving ? 'Saving…' : editingId ? 'Update item' : 'Add to catalog'}
           </button>
-          {editingId && (
-            <button type="button" onClick={() => { setEditingId(null); setForm(EMPTY_FORM); setFormError(''); }} className="px-3 py-2 text-sm font-semibold" style={{ color: '#6B7280' }}>Cancel</button>
-          )}
+          <button type="button" onClick={() => { setEditingId(null); setForm(EMPTY_FORM); setFormError(''); setFormOpen(false); }} className="px-3 py-2 text-sm font-semibold" style={{ color: '#6B7280' }}>Cancel</button>
         </div>
         <p className="text-xs mt-3" style={{ color: '#9CA3AF' }}>
           Materials % sets how the line splits into materials and subcontract in the estimate. Leave it blank to use the app's default for that kind of item.
         </p>
       </form>
+      )}
 
       {/* List */}
-      <div className="flex flex-wrap items-center gap-3 mb-3">
-        <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search items…" aria-label="Search catalog"
-          className="flex-1 min-w-[200px] px-3 py-2 rounded-xl text-sm focus:outline-none" style={inputStyle} />
-        <select value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Filter by category"
-          className="px-3 py-2 rounded-xl text-sm focus:outline-none" style={inputStyle}>
-          <option value="">All categories</option>
-          {categories.map((c) => <option key={c} value={c}>{c}</option>)}
-        </select>
-        <span className="text-xs" style={{ color: '#9CA3AF' }}>{items ? `${shown.length} of ${items.length} items` : ''}</span>
-      </div>
       <div className="rounded-2xl overflow-x-auto" style={{ backgroundColor: '#fff', border: '1.5px solid #E8E6E1' }}>
         {items === null ? (
           <p className="p-6 text-sm" style={{ color: '#9CA3AF' }}>Loading…</p>
         ) : shown.length === 0 ? (
           <p className="p-6 text-sm" style={{ color: '#9CA3AF' }}>
-            {items.length === 0 ? 'No items yet. Add the items you price often — fixtures, systems, your sub rates — and reuse them in every estimate.' : 'No items match.'}
+            {items.length === 0 ? 'No items yet. Add the items you price often — fixtures, systems, your sub rates — and reuse them in every estimate.' : <>No items match{search ? <> “{search.trim()}”</> : ''}{category ? ` in ${category}` : ''}. Check the spelling, try fewer words, or <button type="button" className="font-bold underline" style={{ color: '#0369A1' }} onClick={() => { setSearch(''); setCategory(''); }}>show all items</button>.</>}
           </p>
         ) : (
           <table className="w-full text-sm" data-testid="catalog-table">
