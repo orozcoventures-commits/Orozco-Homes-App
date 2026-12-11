@@ -758,6 +758,32 @@ const BASE_REMODEL_CONFIGS = {
     ],
   },
 
+  // ── BLANK (your own lines) ────────────────────────────────────────────────
+  // Only a starting point for your own project types ("+ Add a new project
+  // type → Blank"): empty sections you fill with your own lines, typed in or
+  // picked from the Cost Catalog. No size and no built-in prices.
+  'blank': {
+    label: 'Blank (your own lines)',
+    icon: 'renovation',
+    inputFields: [],
+    divisions: [
+      { key: 'divP', num: 'P', label: 'Design & Permits',                 items: [] },
+      { key: 'div1', num: '1', label: 'Demo & Site Prep',                 items: [] },
+      { key: 'div2', num: '2', label: 'Structure & Framing',              items: [] },
+      { key: 'div3', num: '3', label: 'Plumbing, Electrical & HVAC',      items: [] },
+      { key: 'div4', num: '4', label: 'Insulation, Drywall & Finishes',   items: [] },
+      { key: 'div5', num: '5', label: 'Cabinets, Counters & Fixtures',    items: [] },
+      { key: 'divE', num: 'E', label: 'Exterior',                         items: [] },
+      {
+        key: 'divM', num: 'M', label: 'Margins & Contingency',
+        items: [
+          { wbs: 'M.2', label: 'Gross Margin (35%)', unit: 'pct', pctKey: 'profitPct',       pctLabel: 'Margin %' },
+          { wbs: 'M.3', label: 'Contingency (10%)',   unit: 'pct', pctKey: 'contingencyPct', pctLabel: 'Reserve %'},
+        ],
+      },
+    ],
+  },
+
   // Partial renovations (shower add, flooring, attic, deck, ...)
   ...RENOVATION_CONFIGS,
 };

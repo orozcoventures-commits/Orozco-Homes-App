@@ -1463,6 +1463,7 @@ function AddProjectTypeForm({ groups, currentGroup, currentLabel, takenNames, bu
         <select id="rb-new-type-from" value={from} onChange={(e) => setFrom(e.target.value)}
           className="w-full px-3 py-2 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sky-300" style={field}>
           <option value="current">This estimate as it is now ({currentLabel}) — keeps its lines, prices and margin</option>
+          <option value="blank">Blank — no built-in lines; I'll add my own (typed or from the Cost Catalog)</option>
           {builtIns.map((g) => (
             <optgroup key={g.label} label={g.label}>
               {g.types.map((t) => <option key={t.id} value={t.id}>{t.label} — built-in prices</option>)}
@@ -1470,6 +1471,7 @@ function AddProjectTypeForm({ groups, currentGroup, currentLabel, takenNames, bu
           ))}
         </select>
         <p className="text-xs mt-1" style={{ color: '#6B7280' }}>
+          {from === 'blank' && <>Blank is best for mixed jobs (e.g. two powder rooms + a bonus room): no size box, no built-in prices — just your lines. </>}
           You can add, rename or remove lines afterward, then click “Update” to keep those changes for future budgets.
         </p>
       </div>
@@ -2357,6 +2359,9 @@ export default function RemodelBudget() {
 
   // The Project Type drop-downs show the group that holds the current type.
   const projectGroups = buildProjectGroups(myTemplates, projectType);
+  // Built-in lines are priced from the size and finish level; without any
+  // (a "Blank" type, or every one removed) those settings do nothing.
+  const hasBuiltInLines = !!config?.divisions.some((d) => d.items.some((it) => !it.custom && it.unit !== 'pct'));
   const currentGroup = projectGroups.find((g) => g.types.includes(projectType)) ?? projectGroups[0];
   const hasOverrides = Object.entries(overrideFlags).some(([w, on]) => on && !isCustomWbs(w)) || Object.keys(layout.factors ?? {}).length > 0;
   const showActuals  = !!currentProjectId && actualsOn;
@@ -3177,7 +3182,7 @@ ${sheets}
             />
           ))}
         </div>}
-        <div className="flex flex-col gap-1">
+        {hasBuiltInLines ? <div className="flex flex-col gap-1">
           <label className="text-xs font-semibold" style={{ color: '#374151' }}>Specification Level</label>
           <div className="flex gap-2">
             {SPEC_LEVELS.map((s) => (
@@ -3192,7 +3197,12 @@ ${sheets}
               </button>
             ))}
           </div>
-        </div>
+        </div> : (
+          <p className="text-sm" style={{ color: '#6B7280' }} data-testid="own-lines-note">
+            This project type uses only your own lines, so there is no size or finish level to set.
+            Add lines in the sections below — type them in, or pick them <strong>From catalog</strong>.
+          </p>
+        )}
       </div>
 
       {/* Summary cards */}
