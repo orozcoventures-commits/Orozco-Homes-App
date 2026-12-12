@@ -379,6 +379,7 @@ export const GUIDE_SECTIONS = [
         { term: 'Moving a task', desc: 'Tasks that depend on it shift automatically, and you are told how many moved.' },
         { term: 'Conflicts', desc: 'You are warned when a subcontractor or piece of equipment is booked twice.' },
         { term: 'All Projects', desc: 'Show every project, or just one.' },
+        { term: 'What the client sees', desc: 'Each client sees their own project’s schedule in the portal: task name, dates and status (Scheduled, In progress, Done, Delayed). They never see the subcontractor, equipment or notes. Keep the status up to date — it shows to the client.' },
       ] },
     ],
   },
@@ -499,7 +500,7 @@ export const GUIDE_SECTIONS = [
     title: 'Client Portal (what your client sees)',
     summary: 'Preview the client’s view of a project.',
     content: [
-      { body: 'Open a project from the Dashboard, then Communication → Client Portal to see the “Contractor View” of what the client sees: project status and phase, overall progress, this week’s update and photos, past updates, the progress gallery, design selections to approve, proposals and contracts to sign, and change orders.' },
+      { body: 'Open a project from the Dashboard, then Communication → Client Portal to see the “Contractor View” of what the client sees: project status and phase, overall progress, this week’s update and photos, past updates, the schedule (task names, dates and status), the progress gallery, design selections to approve, proposals and contracts to sign, and change orders.' },
       { tip: 'Check it after posting a weekly update or sending a document, to be sure it looks right to the client.' },
     ],
   },
@@ -515,6 +516,7 @@ export const GUIDE_SECTIONS = [
       ] },
       { heading: 'What you can do', list: [
         { term: 'Follow progress', desc: 'The current phase, overall progress, this week’s update and photos, and past updates.' },
+        { term: 'See the schedule', desc: 'What’s being worked on, what’s coming next and the dates. Click “Show finished work” to see what’s done. Dates can change with weather, inspections and materials.' },
         { term: 'Sign documents', desc: 'Proposals and contracts sent to you can be reviewed and signed right in the portal.' },
         { term: 'Approve selections', desc: 'Approve or decline materials and finishes, with a note.' },
         { term: 'Approve change orders', desc: 'Review the cost change and approve it digitally.' },

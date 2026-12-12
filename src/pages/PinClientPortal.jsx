@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useMemo } from 'react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { PortalProposals, PortalContracts } from '../components/PortalSignables';
+import ClientSchedule from '../components/ClientSchedule';
 import { MESSAGE_PHOTO_ACCEPT, checkMessagePhoto, uploadPinMessagePhoto, messagePhotoUrl } from '../lib/messagePhotos';
 
 const STATUS_CFG = {
@@ -66,6 +67,7 @@ export default function PinClientPortal() {
   const [loading, setLoading] = useState(true);
   const [error, setError]     = useState('');
   const [lightbox, setLightbox] = useState(null);
+  const [schedule, setSchedule] = useState(null); // null = not available (migration 067 not run)
 
   // Message state
   const [msgInput, setMsgInput]   = useState('');
@@ -150,10 +152,11 @@ export default function PinClientPortal() {
     const projectId  = String(pinSession.projectId ?? '').trim();
 
 
-    const { data: result, error: err } = await supabase.rpc('get_pin_portal_data', {
-      p_project_id: projectId,
-      p_pin:        pin,
-    });
+    const [{ data: result, error: err }, { data: sched }] = await Promise.all([
+      supabase.rpc('get_pin_portal_data', { p_project_id: projectId, p_pin: pin }),
+      supabase.rpc('get_pin_project_schedule', { p_project_id: projectId, p_pin: pin }),
+    ]);
+    setSchedule(Array.isArray(sched) ? sched : null);
 
     setLoading(false);
 
@@ -357,6 +360,14 @@ export default function PinClientPortal() {
                   </>
                 )}
               </div>
+
+              {schedule && (
+                <Section title="Schedule">
+                  <div className="rounded-2xl px-4 pb-4 pt-1" style={{ backgroundColor: '#fff', border: '1.5px solid #E8E6E1' }}>
+                    <ClientSchedule items={schedule} />
+                  </div>
+                </Section>
+              )}
 
               {/* Proposals sent for review & signature */}
               <PortalProposals session={pinSession} Section={Section} />

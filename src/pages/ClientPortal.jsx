@@ -4,6 +4,7 @@ import { useProject } from '../context/ProjectContext';
 import { useAuth } from '../context/AuthContext';
 import { useDesignSpecs } from '../hooks/useDesignSpecs';
 import UpdatePhotos from '../components/UpdatePhotos';
+import ClientSchedule from '../components/ClientSchedule';
 import { sortLog, weekLabel } from '../utils/weeklyUpdates';
 
 const STATUS_CFG = {
@@ -334,6 +335,7 @@ export default function ClientPortal() {
   const [photos,       setPhotos]       = useState({});   // photo_logs id → row
   const [recentPhotos, setRecentPhotos] = useState([]);
   const [pendingOrders,setPendingOrders] = useState(0);
+  const [schedule,     setSchedule]     = useState(null); // null = not available (migration 067 not run)
   const [loading,      setLoading]      = useState(false);
 
   useEffect(() => {
@@ -342,11 +344,12 @@ export default function ClientPortal() {
     (async () => {
       setLoading(true);
       // The whole weekly log (migration 065 keeps one entry per week).
-      const [{ data: log }, { count }, { data: recent }] = await Promise.all([
+      const [{ data: log }, { count }, { data: recent }, { data: sched }] = await Promise.all([
         supabase.from('weekly_updates').select('*').eq('project_id', project.id).order('updated_at', { ascending: false }).limit(104),
         supabase.from('change_works').select('id', { count: 'exact', head: true }).eq('project_id', project.id).eq('status', 'pending'),
         supabase.from('photo_logs').select('id, image_url, caption, created_at').eq('project_id', project.id)
           .not('image_url', 'is', null).order('created_at', { ascending: false }).limit(6),
+        supabase.rpc('get_project_schedule', { p_project_id: project.id }),
       ]);
       const sorted = sortLog(log);
       const ids = [...new Set(sorted.flatMap((u) => u.photo_ids ?? []))];
@@ -359,6 +362,7 @@ export default function ClientPortal() {
       setPhotos(Object.fromEntries((ph ?? []).map((p) => [p.id, p])));
       setRecentPhotos(recent ?? []);
       setPendingOrders(count ?? 0);
+      setSchedule(Array.isArray(sched) ? sched : null);
       setLoading(false);
     })();
     return () => { live = false; };
@@ -427,6 +431,13 @@ export default function ClientPortal() {
               </div>
             ))}
           </div>
+
+          {schedule && (
+            <div className="rounded-2xl p-6 mb-8" style={{ backgroundColor: '#fff', border: '1.5px solid #E8E6E1', boxShadow: '0 2px 12px rgba(0,33,71,0.06)' }}>
+              <h3 className="font-bold text-base mb-2" style={{ color: '#002147' }}>Schedule</h3>
+              <ClientSchedule items={schedule} />
+            </div>
+          )}
 
           {!update ? (
             <div className="rounded-2xl p-10 text-center" style={{ backgroundColor: '#fff', border: '1.5px solid #E8E6E1' }}>
