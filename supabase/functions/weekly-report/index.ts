@@ -10,9 +10,10 @@ const PORTAL_URL    = Deno.env.get('PORTAL_URL')                ?? 'https://oroz
 
 // ── Entry point ────────────────────────────────────────────────────────────────
 Deno.serve(async (req) => {
-  // Verify cron secret (set in Supabase Edge Function secrets)
+  // Only the weekly timer may run this: it must send the CRON_SECRET (set in
+  // Supabase Edge Function secrets). With no secret set, nobody can run it.
   const auth = req.headers.get('authorization') ?? ''
-  if (CRON_SECRET && auth !== `Bearer ${CRON_SECRET}`) {
+  if (!CRON_SECRET || auth !== `Bearer ${CRON_SECRET}`) {
     return new Response('Unauthorized', { status: 401 })
   }
 
@@ -75,14 +76,17 @@ Deno.serve(async (req) => {
       results.push({ project: project.project_name, email: client.email, sent })
     }
 
+    // Details (project names, client emails) go to the function's logs only —
+    // never back to the caller.
+    console.log('[weekly-report]', JSON.stringify(results))
     return new Response(
-      JSON.stringify({ ok: true, week_starting: weekAgo, reports_sent: results.filter(r => r.sent).length, results }),
+      JSON.stringify({ ok: true, week_starting: weekAgo, reports_sent: results.filter(r => r.sent).length, projects_checked: results.length }),
       { headers: { 'Content-Type': 'application/json' } }
     )
   } catch (err) {
     console.error('[weekly-report]', err)
     return new Response(
-      JSON.stringify({ ok: false, error: (err as Error).message }),
+      JSON.stringify({ ok: false, error: 'Weekly report failed — see the function logs.' }),
       { status: 500, headers: { 'Content-Type': 'application/json' } }
     )
   }
