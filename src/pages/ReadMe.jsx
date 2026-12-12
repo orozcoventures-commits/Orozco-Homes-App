@@ -65,6 +65,7 @@ function AccordionSection({ section, isOpen, onToggle, onGo }) {
   return (
     <div id={`guide-${section.id}`} className="guide-section rounded-2xl overflow-hidden"
       style={{
+        scrollMarginTop: '88px',   // stays clear of the top bar when jumped to
         border: isOpen ? `1.5px solid ${GOLD}` : '1.5px solid #E8E6E1',
         backgroundColor: '#fff',
         boxShadow: isOpen ? '0 4px 20px rgba(212,175,55,0.12)' : '0 1px 4px rgba(0,33,71,0.04)',
@@ -137,7 +138,14 @@ export default function ReadMe() {
   const smallBtn = 'text-xs font-semibold px-3 py-1.5 rounded-lg focus:outline-none focus:ring-2 focus:ring-yellow-300';
 
   return (
-    <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+    <div className="guide-print max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+      {/* Print only the guide — not the menu or the top bar. */}
+      <style>{`@media print {
+        body * { visibility: hidden; }
+        .guide-print, .guide-print * { visibility: visible; }
+        .guide-print { position: absolute; left: 0; top: 0; width: 100%; max-width: none; padding: 0 12px; }
+        .guide-section { box-shadow: none !important; break-inside: avoid; }
+      }`}</style>
       <div className="mb-6">
         <p className="text-xs font-bold tracking-[0.18em] uppercase mb-1" style={{ color: GOLD }}>Help</p>
         <h2 className="text-2xl font-bold mb-1" style={{ color: NAVY }}>User Guide</h2>

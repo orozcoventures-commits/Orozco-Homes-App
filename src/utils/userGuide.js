@@ -4,7 +4,8 @@
 //   roles   — who sees it: 'admin', 'designer', 'client'
 //   page    — sidebar page the "Open …" button goes to (admins only)
 //   content — blocks: { heading?, body?, steps?: [..], list?: [{ term, desc }] }
-//             or { tip: '…' } / { warn: '…' }
+//             or { tip: '…' } / { warn: '…' }; a block with roles: [...] shows
+//             only to those roles (e.g. admin steps inside a shared section)
 // Keep the wording plain and click-by-click. When a page changes, update its
 // section here.
 
@@ -27,13 +28,14 @@ export const GUIDE_SECTIONS = [
     title: 'Welcome — finding your way around',
     summary: 'What the app is, who uses it, and where things are.',
     content: [
+      { roles: ['client', 'designer'], tip: 'Use the search box at the top of this guide to find a topic.' },
       { body: 'The Orozco Homes app runs each remodeling job from the first phone call to the final payment: clients, estimates, proposals, contracts, the schedule, subcontractors, progress updates, photos, selections, change orders, payments and messages. Each project has its own private space that its client can see.' },
       { heading: 'Who uses it', list: [
         { term: 'Admin (Orozco Homes)', desc: 'Sees and does everything: clients, estimates, proposals, contracts, schedule, subcontractors, updates and payments.' },
         { term: 'Designer', desc: 'Works in Selections: picks materials and finishes room by room and sends them to the client to approve.' },
         { term: 'Client', desc: 'Sees only their own project: progress, photos, selections to approve, documents to sign, change orders and messages. Clients sign in with their email and 4-digit project PIN, or with an email and password.' },
       ] },
-      { heading: 'The menu on the left (admin)', list: [
+      { roles: ADMIN, heading: 'The menu on the left (admin)', list: [
         { term: 'Home', desc: 'Dashboard — all your projects by stage, and what clients owe you.' },
         { term: 'Sales', desc: 'Clients, Questionnaires, Proposals, Contracts, Welcome Package — winning the job.' },
         { term: 'Estimating', desc: 'Remodel Estimates, New Home Estimates, Cost Catalog — pricing the job.' },
@@ -41,7 +43,7 @@ export const GUIDE_SECTIONS = [
         { term: 'Communication', desc: 'Messages and the Client Portal — talking with the client.' },
         { term: 'Help', desc: 'This guide.' },
       ] },
-      { tip: 'Use the search box at the top of this guide to find any topic, and “Print / save as PDF” to keep a paper copy.' },
+      { roles: ADMIN, tip: 'Use the search box at the top of this guide to find any topic, and “Print / save as PDF” to keep a paper copy.' },
     ],
   },
   {
@@ -418,12 +420,12 @@ export const GUIDE_SECTIONS = [
     title: 'Photos',
     summary: 'Job-site photos by category.',
     content: [
-      { heading: 'Admin — add photos', steps: [
+      { roles: ADMIN, heading: 'Admin — add photos', steps: [
         'Projects → Photos → pick the project.',
         'Choose a photo (JPEG, PNG or WEBP, up to 10 MB), a category, and describe what was done.',
         'Click “Post Update”.',
       ] },
-      { heading: 'Client — view photos', body: 'Photos shows every photo of your project, newest first. Pick a category to filter, and tap a photo to enlarge it.' },
+      { roles: ['client'], heading: 'Client — view photos', body: 'Photos shows every photo of your project, newest first. Pick a category to filter, and tap a photo to enlarge it.' },
     ],
   },
   {
@@ -431,7 +433,7 @@ export const GUIDE_SECTIONS = [
     title: 'Selections (design and materials)',
     summary: 'Pick finishes room by room; the client approves.',
     content: [
-      { heading: 'Admin or designer — add a selection', steps: [
+      { roles: ['admin', 'designer'], heading: 'Admin or designer — add a selection', steps: [
         'Open Selections and pick the project.',
         'Pick the room (Kitchen, Master Bath, Living Areas…).',
         'Click “Add Design Spec”: product name, details, price, quantity, product link and notes. Check “Counts toward allowance” when it uses a client allowance.',
@@ -450,14 +452,14 @@ export const GUIDE_SECTIONS = [
     title: 'Change Orders',
     summary: 'Any change in price, approved by the client.',
     content: [
-      { heading: 'Admin — create a change order', steps: [
+      { roles: ADMIN, heading: 'Admin — create a change order', steps: [
         'Projects → Change Orders → “Add Change Order”.',
         'Pick the project, type a title, pick a category and describe the change and the reason.',
         'Type the original cost and the new cost. Click “Create Change Order”.',
         'The client approves it in their portal (“Digitally Approve”).',
       ] },
-      { body: 'Approved change orders are added to the estimate’s totals, and Payments offers to add them to the payment schedule.' },
-      { heading: 'Client', body: 'Change orders waiting for you show “Pending Approval” with the original and revised cost. Click “Digitally Approve” to accept, or message us with questions.' },
+      { roles: ADMIN, body: 'Approved change orders are added to the estimate’s totals, and Payments offers to add them to the payment schedule.' },
+      { roles: ['client'], heading: 'Client', body: 'Change orders waiting for you show “Pending Approval” with the original and revised cost. Click “Digitally Approve” to accept, or message us with questions.' },
     ],
   },
   {
@@ -486,7 +488,7 @@ export const GUIDE_SECTIONS = [
     summary: 'Chat between Orozco Homes and the client.',
     content: [
       { steps: [
-        'Open Messages (admins: pick the client’s conversation).',
+        'Open Messages. Admins: pick the client’s conversation first.',
         'Type in the box at the bottom and press Enter or Send. Use the photo button to attach a picture.',
         'The other side sees it right away. A red number on Messages means unread messages.',
       ] },
@@ -543,7 +545,8 @@ export const GUIDE_SECTIONS = [
 /** The sections a reader with this role sees. */
 export function guideSectionsFor(role) {
   const r = ['admin', 'designer', 'client'].includes(role) ? role : 'client';
-  return GUIDE_SECTIONS.filter((s) => s.roles.includes(r));
+  return GUIDE_SECTIONS.filter((s) => s.roles.includes(r))
+    .map((s) => ({ ...s, content: s.content.filter((b) => !b.roles || b.roles.includes(r)) }));
 }
 
 /** All the words in a section, lowercased, for the guide's search box. */
