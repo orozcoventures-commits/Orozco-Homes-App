@@ -550,11 +550,48 @@ export function guideSectionsFor(role) {
 }
 
 /** All the words in a section, lowercased, for the guide's search box. */
-export function sectionText(section) {
-  const parts = [section.title, section.summary];
+// Every piece of text in a section, in reading order (lists as "Term: description").
+export function sectionPieces(section) {
+  const parts = [];
   for (const b of section.content) {
     parts.push(b.heading, b.body, b.tip, b.warn, ...(b.steps ?? []));
-    for (const it of b.list ?? []) parts.push(it.term, it.desc);
+    for (const it of b.list ?? []) parts.push(it.term ? `${it.term}: ${it.desc}` : it.desc);
   }
-  return parts.filter(Boolean).join(' ').toLowerCase();
+  return parts.filter(Boolean);
+}
+
+export function sectionText(section) {
+  return [section.title, section.summary, ...sectionPieces(section)].join(' ').toLowerCase();
+}
+
+// Search: sections containing every word, best first (word in the title, then
+// most mentions), each with the sentence that best shows where the word is.
+// A searched word matches at the start of a word ("lien" finds "lien waiver", not "client").
+export function wordStartRegex(word, flags = 'i') {
+  return new RegExp(`(?<![a-z0-9])${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, flags);
+}
+
+export function searchGuide(sections, words) {
+  const res = words.map((w) => wordStartRegex(w, 'gi'));
+  const count = (text, re) => (text.match(re) ?? []).length;
+  return sections
+    .map((s) => {
+      const text = sectionText(s);
+      if (!res.every((re) => count(text, re) > 0)) return null;
+      const title = `${s.title} ${s.summary ?? ''}`.toLowerCase();
+      const score = res.reduce((n, re) => n + (count(title, re) ? 100 : 0) + count(text, re), 0);
+      const pieces = sectionPieces(s);
+      const hits = (p) => res.filter((re) => count(p, re) > 0).length;
+      const best = pieces.reduce((a, p) => (hits(p) > hits(a ?? '') ? p : a), null);
+      return { section: s, score, snippet: best ? trimAround(best, words) : null };
+    })
+    .filter(Boolean)
+    .sort((a, b) => b.score - a.score);
+}
+
+function trimAround(text, words, max = 180) {
+  if (text.length <= max) return text;
+  const at = Math.min(...words.map((w) => text.search(wordStartRegex(w))).filter((i) => i >= 0));
+  const start = Math.max(0, Math.min(at - 60, text.length - max));
+  return `${start > 0 ? '… ' : ''}${text.slice(start, start + max).trim()}${start + max < text.length ? ' …' : ''}`;
 }
