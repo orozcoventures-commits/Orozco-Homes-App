@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useProject } from '../context/ProjectContext';
-import { GUIDE_GROUPS, guideSectionsFor, sectionText } from '../utils/userGuide';
+import { GUIDE_GROUPS, guideSectionsFor, searchGuide, wordStartRegex } from '../utils/userGuide';
 
 // User Guide (Help → User Guide). The content lives in utils/userGuide.js,
 // grouped like the sidebar. Each reader sees only the sections for their role.
@@ -9,29 +9,38 @@ import { GUIDE_GROUPS, guideSectionsFor, sectionText } from '../utils/userGuide'
 const NAVY = '#002147';
 const GOLD = '#D4AF37';
 
-function Steps({ steps }) {
+// Marks the searched words in a piece of text.
+function Hl({ text, words }) {
+  if (!words?.length || typeof text !== 'string') return text;
+  const re = new RegExp(`(${words.map((w) => wordStartRegex(w).source).join('|')})`, 'gi');
+  return text.split(re).map((part, i) => (i % 2
+    ? <mark key={i} style={{ backgroundColor: '#FDE68A', color: 'inherit', borderRadius: 3, padding: '0 1px' }}>{part}</mark>
+    : part));
+}
+
+function Steps({ steps, words }) {
   return (
     <ol className="space-y-2">
       {steps.map((step, i) => (
         <li key={i} className="flex items-start gap-3">
           <span className="w-5 h-5 rounded-full flex items-center justify-center text-xs font-bold shrink-0 mt-0.5"
             style={{ backgroundColor: NAVY, color: GOLD }}>{i + 1}</span>
-          <span className="text-sm leading-relaxed" style={{ color: '#374151' }}>{step}</span>
+          <span className="text-sm leading-relaxed" style={{ color: '#374151' }}><Hl text={step} words={words} /></span>
         </li>
       ))}
     </ol>
   );
 }
 
-function List({ items }) {
+function List({ items, words }) {
   return (
     <div className="space-y-2">
       {items.map((item, i) => (
         <div key={i} className="flex items-start gap-2">
           <span className="mt-2 shrink-0 w-1.5 h-1.5 rounded-full" style={{ backgroundColor: GOLD }} />
           <span className="text-sm leading-relaxed" style={{ color: '#374151' }}>
-            {item.term && <span className="font-semibold" style={{ color: NAVY }}>{item.term}: </span>}
-            {item.desc}
+            {item.term && <span className="font-semibold" style={{ color: NAVY }}><Hl text={item.term} words={words} />: </span>}
+            <Hl text={item.desc} words={words} />
           </span>
         </div>
       ))}
@@ -39,7 +48,7 @@ function List({ items }) {
   );
 }
 
-function ContentBlock({ block }) {
+function ContentBlock({ block, words }) {
   if (block.tip || block.warn) {
     const warn = !!block.warn;
     return (
@@ -47,21 +56,21 @@ function ContentBlock({ block }) {
         style={warn
           ? { backgroundColor: '#FEF2F2', border: '1px solid #FECACA', color: '#991B1B' }
           : { backgroundColor: '#FFFBEB', border: '1px solid #FDE68A', color: '#78350F' }}>
-        <span className="font-bold">{warn ? 'Watch out: ' : 'Tip: '}</span>{block.warn ?? block.tip}
+        <span className="font-bold">{warn ? 'Watch out: ' : 'Tip: '}</span><Hl text={block.warn ?? block.tip} words={words} />
       </div>
     );
   }
   return (
     <div className="mb-4">
-      {block.heading && <p className="text-sm font-bold mb-2" style={{ color: NAVY }}>{block.heading}</p>}
-      {block.body && <p className="text-sm leading-relaxed mb-2" style={{ color: '#374151' }}>{block.body}</p>}
-      {block.steps && <Steps steps={block.steps} />}
-      {block.list && <List items={block.list} />}
+      {block.heading && <p className="text-sm font-bold mb-2" style={{ color: NAVY }}><Hl text={block.heading} words={words} /></p>}
+      {block.body && <p className="text-sm leading-relaxed mb-2" style={{ color: '#374151' }}><Hl text={block.body} words={words} /></p>}
+      {block.steps && <Steps steps={block.steps} words={words} />}
+      {block.list && <List items={block.list} words={words} />}
     </div>
   );
 }
 
-function AccordionSection({ section, isOpen, onToggle, onGo }) {
+function AccordionSection({ section, isOpen, onToggle, onGo, words, snippet }) {
   return (
     <div id={`guide-${section.id}`} className="guide-section rounded-2xl overflow-hidden"
       style={{
@@ -74,8 +83,13 @@ function AccordionSection({ section, isOpen, onToggle, onGo }) {
         className="w-full flex items-center gap-4 px-5 py-4 text-left focus:outline-none focus:ring-2 focus:ring-yellow-300"
         style={{ minHeight: '60px' }}>
         <div className="flex-1 min-w-0">
-          <p className="text-sm font-bold" style={{ color: NAVY }}>{section.title}</p>
-          {section.summary && <p className="text-xs mt-0.5" style={{ color: '#6B7280' }}>{section.summary}</p>}
+          <p className="text-sm font-bold" style={{ color: NAVY }}><Hl text={section.title} words={words} /></p>
+          {section.summary && <p className="text-xs mt-0.5" style={{ color: '#6B7280' }}><Hl text={section.summary} words={words} /></p>}
+          {!isOpen && snippet && (
+            <p className="text-xs mt-2 leading-relaxed rounded-lg px-2.5 py-1.5" style={{ color: '#374151', backgroundColor: '#F9F8F6' }}>
+              <Hl text={snippet} words={words} />
+            </p>
+          )}
         </div>
         <svg className="shrink-0 print:hidden" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke={isOpen ? GOLD : '#9CA3AF'}
           strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"
@@ -85,7 +99,7 @@ function AccordionSection({ section, isOpen, onToggle, onGo }) {
       </button>
       {isOpen && (
         <div className="px-5 pb-5 pt-4" style={{ borderTop: '1px solid #F3F2EF' }}>
-          {section.content.map((block, i) => <ContentBlock key={i} block={block} />)}
+          {section.content.map((block, i) => <ContentBlock key={i} block={block} words={words} />)}
           {section.page && onGo && (
             <button type="button" onClick={() => onGo(section.page)}
               className="print:hidden text-xs font-bold px-3 py-1.5 rounded-lg focus:outline-none focus:ring-2 focus:ring-yellow-300"
@@ -108,10 +122,15 @@ export default function ReadMe() {
   const [search, setSearch] = useState('');
 
   const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const shown = words.length
-    ? sections.filter((s) => { const t = sectionText(s); return words.every((w) => t.includes(w)); })
-    : sections;
-  const isOpen = (id) => words.length > 0 || openSections.has(id);
+  // While searching: matching sections only, best match first, closed, each
+  // showing the sentence with the word — click one to read it.
+  const results = words.length ? searchGuide(sections, words) : [];
+  const isOpen = (id) => openSections.has(id);
+
+  function changeSearch(text) {
+    setSearch(text);
+    setOpenSections(new Set());
+  }
 
   function toggleSection(id) {
     setOpenSections((prev) => {
@@ -122,7 +141,7 @@ export default function ReadMe() {
   }
   function jumpTo(id) {
     setSearch('');
-    setOpenSections((prev) => new Set([...prev, id]));
+    setOpenSections(new Set([id]));
     requestAnimationFrame(() => document.getElementById(`guide-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   }
   function printGuide() {
@@ -133,7 +152,7 @@ export default function ReadMe() {
   const go = role === 'admin' ? (page) => dispatch({ type: 'SET_PAGE', page }) : null;
 
   const groups = GUIDE_GROUPS
-    .map((g) => ({ ...g, sections: shown.filter((s) => s.group === g.key) }))
+    .map((g) => ({ ...g, sections: sections.filter((s) => s.group === g.key) }))
     .filter((g) => g.sections.length > 0);
   const smallBtn = 'text-xs font-semibold px-3 py-1.5 rounded-lg focus:outline-none focus:ring-2 focus:ring-yellow-300';
 
@@ -159,12 +178,12 @@ export default function ReadMe() {
       {/* Search + controls */}
       <div className="print:hidden rounded-2xl p-3 mb-5 flex flex-wrap items-center gap-2"
         style={{ backgroundColor: '#fff', border: '1.5px solid #E8E6E1' }}>
-        <input type="text" enterKeyHint="search" value={search} onChange={(e) => setSearch(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Escape') setSearch(''); }}
+        <input type="text" enterKeyHint="search" value={search} onChange={(e) => changeSearch(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Escape') changeSearch(''); }}
           aria-label="Search the user guide" placeholder="Search the guide — e.g. proposal, template, PIN, overdue…"
           className="flex-1 min-w-[200px] px-3 py-2.5 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-yellow-300"
           style={{ border: `1.5px solid ${GOLD}`, color: NAVY }} />
-        {search && <button type="button" onClick={() => setSearch('')} className={smallBtn} style={{ backgroundColor: '#F3F4F6', color: '#6B7280' }}>✕ Clear</button>}
+        {search && <button type="button" onClick={() => changeSearch('')} className={smallBtn} style={{ backgroundColor: '#F3F4F6', color: '#6B7280' }}>✕ Clear</button>}
         <button type="button" onClick={() => setOpenSections(new Set(sections.map((s) => s.id)))} className={smallBtn}
           style={{ backgroundColor: 'rgba(0,33,71,0.07)', color: NAVY }}>Expand all</button>
         <button type="button" onClick={() => setOpenSections(new Set())} className={smallBtn}
@@ -195,11 +214,21 @@ export default function ReadMe() {
       )}
 
       {words.length > 0 && (
-        <p className="text-xs mb-3" style={{ color: '#6B7280' }} role="status">
-          {shown.length ? `${shown.length} section${shown.length === 1 ? '' : 's'} mention “${search.trim()}”.` : `Nothing in the guide mentions “${search.trim()}”. Try another word.`}
+        <p className="text-sm font-semibold mb-3" style={{ color: NAVY }} role="status">
+          {results.length
+            ? `${results.length} section${results.length === 1 ? '' : 's'} mention “${search.trim()}” — best match first. Click one to read it.`
+            : `Nothing in the guide mentions “${search.trim()}”. Try another word.`}
         </p>
       )}
 
+      {words.length > 0 ? (
+        <div className="space-y-3">
+          {results.map(({ section, snippet }) => (
+            <AccordionSection key={section.id} section={section} isOpen={isOpen(section.id)} onToggle={() => toggleSection(section.id)}
+              onGo={go} words={words} snippet={snippet} />
+          ))}
+        </div>
+      ) : (
       <div className="space-y-8">
         {groups.map((g) => (
           <section key={g.key}>
@@ -212,6 +241,7 @@ export default function ReadMe() {
           </section>
         ))}
       </div>
+      )}
 
       <p className="mt-10 text-center text-xs" style={{ color: '#9CA3AF' }}>Orozco Homes · Virginia Beach, VA</p>
     </div>
