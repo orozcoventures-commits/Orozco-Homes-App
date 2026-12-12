@@ -9,3 +9,23 @@
   from   = "/*"
   to     = "/index.html"
   status = 200
+
+# ── Security headers (every page) ─────────────────────────────────────────────
+# - Content-Security-Policy: the browser only runs this app's own code and talks
+#   only to Supabase and Google Fonts. The one inline script allowed (by its
+#   sha256) is the auto-print line in the app's print windows:
+#   <script>window.onload=function(){window.print()}</script>
+#   If you change that line, update the hash.
+# - frame-ancestors 'self' / X-Frame-Options: other websites can't show the app
+#   inside their pages (orozcohomes.com links to it, it doesn't embed it).
+# - Referrer-Policy same-origin: private links (questionnaires, agreements) are
+#   never passed to other sites.
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Content-Security-Policy = "default-src 'self'; script-src 'self' 'sha256-8UIUAuIdPqhicaAtMhPXbnBNCGBLYwp9LdDkhrWt3K4='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; frame-src 'self' blob:; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests"
+    Strict-Transport-Security = "max-age=63072000; includeSubDomains"
+    X-Frame-Options = "SAMEORIGIN"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "same-origin"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
