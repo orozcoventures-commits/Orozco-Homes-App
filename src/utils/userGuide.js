@@ -201,6 +201,7 @@ export const GUIDE_SECTIONS = [
       { heading: 'Edit it', list: [
         { term: 'Cover & contact', desc: 'Title, subtitle, your contact name, title and license line.' },
         { term: 'Sections', desc: 'Edit text, add a section at the end, move sections up or down, or remove one. Wrap words in **double stars** for bold.' },
+        { term: 'Photos of your work', desc: 'Click “+ Photos” at the bottom, open the new section and click “+ Add photos” (JPG, PNG or WEBP — several at once). Add a caption if you like, then use “Move up” to place the section where you want it, and Save. Photos are made smaller automatically.' },
         { term: 'Save', desc: 'Click Save — the link always shows your last saved version.' },
         { term: 'Original version', desc: 'Puts back the original text (click Save afterwards to keep it).' },
       ] },
@@ -460,7 +461,7 @@ export const GUIDE_SECTIONS = [
         'The client approves it in their portal (“Digitally Approve”).',
       ] },
       { roles: ADMIN, body: 'Approved change orders are added to the estimate’s totals, and Payments offers to add them to the payment schedule.' },
-      { roles: ['client'], heading: 'Client', body: 'Change orders waiting for you show “Pending Approval” with the original and revised cost. Click “Digitally Approve” to accept, or message us with questions.' },
+      { roles: ['client'], heading: 'Client', body: 'Change orders waiting for you show “Pending Approval” with the original and revised cost. Click “Digitally Approve” to accept, or message us with questions. In the PIN portal, click “✓ Approve” or “✕ Decline” and type your full name to sign.' },
     ],
   },
   {
@@ -518,8 +519,8 @@ export const GUIDE_SECTIONS = [
         { term: 'Follow progress', desc: 'The current phase, overall progress, this week’s update and photos, and past updates.' },
         { term: 'See the schedule', desc: 'What’s being worked on, what’s coming next and the dates. Click “Show finished work” to see what’s done. Dates can change with weather, inspections and materials.' },
         { term: 'Sign documents', desc: 'Proposals and contracts sent to you can be reviewed and signed right in the portal.' },
-        { term: 'Approve selections', desc: 'Approve or decline materials and finishes, with a note.' },
-        { term: 'Approve change orders', desc: 'Review the cost change and approve it digitally.' },
+        { term: 'Approve selections', desc: 'Approve or decline materials and finishes, with a note, and see how they compare with your allowances. Works with both sign-in options.' },
+        { term: 'Approve change orders', desc: 'Review the cost change and approve or decline it. In the PIN portal you sign by typing your full name.' },
         { term: 'Message us', desc: 'Ask questions and send photos any time.' },
       ] },
     ],

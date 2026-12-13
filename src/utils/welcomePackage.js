@@ -11,6 +11,8 @@
 //   table    col1, col2, items [{ title, text }]
 //   steps    items [{ title, text }] (numbered; consecutive steps sections keep counting)
 //   contact  closing box with the contact details
+//   photos   photos [{ url, caption }] (two per row) — uploaded to the public
+//            welcome-photos bucket (migration 069)
 
 import { parseBody } from './proposalTemplate';
 
@@ -22,7 +24,9 @@ export const SECTION_KINDS = {
   table: 'Table',
   steps: 'Numbered steps',
   contact: 'Contact box',
+  photos: 'Photos',
 };
+export const MAX_PHOTOS = 24;
 export const ITEM_KINDS = new Set(['cards', 'table', 'steps']);
 export const MAX_TEXT = 4000;
 
@@ -34,6 +38,7 @@ export function newSection(kind) {
   if (kind === 'table') return sec(kind, { col1: 'Service', col2: 'What is typically included', items: items(['', '']) });
   if (ITEM_KINDS.has(kind)) return sec(kind, { items: items(['', '']) });
   if (kind === 'contact') return sec(kind, { title: 'Let’s create your home together' });
+  if (kind === 'photos') return sec(kind, { title: 'Our recent work', photos: [] });
   return sec(kind, kind === 'text' ? { body: '' } : { text: '' });
 }
 
@@ -103,7 +108,7 @@ export function defaultWelcomePackage() {
           ['Clear, local pricing', 'Estimates are built line by line from current Virginia Beach / Hampton Roads labor and material pricing. Your proposal lists the allowances included for the products you select.'],
           ['Allowances you can track', 'Each selection is compared with its allowance. If a selection costs more, the difference is added by change order; if it costs less, it is credited.'],
           ['Nothing changes without your approval', 'Extra or changed work is documented as a change order that you review and approve before it is added to your project.'],
-          ['Your own project portal', 'One place for your project: phases and progress updates, a progress photo gallery, design selections to approve, messages, and proposals and agreements to review and sign electronically.'],
+          ['Your own project portal', 'One place for your project: your schedule, phases and progress updates, a progress photo gallery, design selections and change orders to approve, messages, and proposals and agreements to review and sign electronically.'],
           ['Trade partners held to our standards', 'Our trade partners are required to keep a current certificate of insurance and the required Virginia licenses, and to sign our written Subcontractor Standards and a Scope of Work for your job before starting.'],
           ['One-year workmanship warranty', 'We stand behind the installation work of our team and our trade partners for one year from substantial completion or final sign-off, whichever is later. Products bought from vendors carry their manufacturer warranty, which we pass through to you at closeout.'],
           ['Honest about remodeling', 'Existing homes can hide water damage, prior installations or outdated systems. We work to identify risks early and explain any verified unforeseen condition before work continues.'],
@@ -202,9 +207,28 @@ export function defaultWelcomePackage() {
         intro: 'Final cleaning and thorough quality checks, presenting your newly reimagined home as you envisioned it.',
         items: items(['Completion & Warranty', 'Punch list and closeout, backed by our workmanship warranty and the manufacturers’ warranties.']),
       }),
+      preparingYourHome(),
       sec('contact', { title: 'Let’s create your home together' }),
     ],
   };
+}
+
+// "Preparing your home" (added Dec 2026; also added to saved packages by migration 069).
+export function preparingYourHome() {
+  return sec('cards', {
+    newPage: true, eyebrow: 'Before We Start', title: 'Preparing your home',
+    intro: 'A few simple steps before day one make the work faster, safer and easier to live with. We will walk through them with you at the pre-construction meeting.',
+    items: items(
+      ['Clear the work area', 'Please remove furniture, décor, wall hangings, valuables and personal items from the rooms we are working in and from shelves on shared walls. We protect floors, finishes and the path in and out of the work area.'],
+      ['Access & keys', 'Let us know how the crew will get in each day (key, lockbox or door code), your alarm instructions, and anyone else who may be home during working hours.'],
+      ['Pets & children', 'For everyone’s safety, keep pets and children away from the work area and secure pets during working hours. Doors may be open while materials are carried in.'],
+      ['Parking, deliveries & dumpster', 'We need room in the driveway or street for work vehicles, material deliveries and, on larger projects, a dumpster or trailer. If your HOA requires approval or notices, tell us early so we can include them.'],
+      ['Working hours', 'Our crews generally work weekdays during daytime hours. We confirm the schedule with you before work starts, and any weekend work is agreed in advance.'],
+      ['Living through the remodel', 'For a kitchen remodel, set up a temporary kitchen with a microwave, coffee maker and the basics. For a bathroom remodel, plan to use another bathroom. We tell you ahead of time if water or power will be turned off.'],
+      ['Dust & noise', 'We use dust barriers, floor protection and daily cleanup, but some dust and noise come with any remodel. Close nearby vents and doors, and consider moving electronics and delicate items out of adjoining rooms.'],
+      ['Questions & emergencies', 'Use the messages in your project portal for questions, and we will answer promptly. If something urgent happens, such as a leak or a security problem, call us right away at the number below.'],
+    ),
+  });
 }
 
 const str = (v, max = MAX_TEXT) => (typeof v === 'string' ? v.slice(0, max) : '');
@@ -225,6 +249,9 @@ export function normalizeWelcomePackage(raw) {
       ...(s.kind === 'text' ? { body: str(s.body) } : {}),
       ...(['quote', 'callout'].includes(s.kind) ? { text: str(s.text) } : {}),
       ...(s.kind === 'table' ? { col1: str(s.col1, 60), col2: str(s.col2, 60) } : {}),
+      ...(s.kind === 'photos' ? { photos: (Array.isArray(s.photos) ? s.photos : [])
+        .filter((ph) => typeof ph?.url === 'string' && /^https:\/\/[^\s"'<>]{1,500}$/.test(ph.url))
+        .slice(0, MAX_PHOTOS).map((ph) => ({ url: ph.url, caption: str(ph.caption, 200) })) } : {}),
       ...(ITEM_KINDS.has(s.kind) ? { items: (Array.isArray(s.items) ? s.items : []).slice(0, 60).map((it) => ({ title: str(it?.title, 200), text: str(it?.text) })) } : {}),
     })),
   };
@@ -267,6 +294,10 @@ export function welcomePackageHtml(content, { logoUrl = '/orozco-homes-logo.png'
     else if (s.kind === 'cards') inner = `<div class="cards">${s.items.map((it) => `<div class="card"><h4>${inline(it.title)}</h4><p>${inline(it.text)}</p></div>`).join('')}</div>`;
     else if (s.kind === 'table') inner = `<table><thead><tr><th>${esc(s.col1)}</th><th>${esc(s.col2)}</th></tr></thead><tbody>${s.items.map((it) => `<tr><td class="name">${inline(it.title)}</td><td>${inline(it.text)}</td></tr>`).join('')}</tbody></table>`;
     else if (s.kind === 'steps') inner = `<div class="steps">${s.items.map((it) => `<div class="step"><div class="num">${++step}</div><div class="txt"><h4>${inline(it.title)}</h4><p>${inline(it.text)}</p></div></div>`).join('')}</div>`;
+    else if (s.kind === 'photos') {
+      if (!s.photos.length) return '';
+      inner = `<div class="photos">${s.photos.map((ph) => `<figure><img src="${esc(ph.url)}" alt="${esc(ph.caption || 'Orozco Homes project')}">${ph.caption ? `<figcaption>${esc(ph.caption)}</figcaption>` : ''}</figure>`).join('')}</div>`;
+    }
     else if (s.kind === 'contact') inner = `<div class="contact"><p class="ct">${esc(s.title)}</p><p class="cn">${esc(k.name)}${k.title ? `, ${esc(k.title)}` : ''}</p><p>${esc(k.phone)} &nbsp;·&nbsp; ${esc(k.email)}</p><p class="cl">${esc(k.license)} &nbsp;·&nbsp; ${esc(k.tagline)}</p></div>`;
     // The contact box shows its title inside the box.
     return `<section class="${s.newPage ? 'newpage' : ''}">${s.kind === 'contact' ? '' : head}${inner}</section>`;
@@ -315,6 +346,10 @@ export function welcomePackageHtml(content, { logoUrl = '/orozco-homes-logo.png'
   .step .num{background:#002147;color:#D4AF37;font-weight:700;font-size:15pt;width:.55in;flex:none;text-align:center;padding-top:8px}
   .step .txt{padding:9px 14px;border:1px solid #E8E6E1;border-left:none;flex:1}
   .step .txt p{font-size:9.5pt;margin:0}
+  .photos{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .photos figure{background:#fff;border:1px solid #E8E6E1;break-inside:avoid;margin:0}
+  .photos img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover}
+  .photos figcaption{padding:6px 10px;font-size:9pt;color:#374151}
   .contact{background:#002147;border-top:3px solid #D4AF37;color:#fff;padding:14px 18px 16px;break-inside:avoid}
   .contact p{margin:0 0 2px}.contact .ct{font-weight:700;font-size:14pt;margin-bottom:6px}
   .contact .cn{color:#D4AF37;font-weight:700}.contact .cl{color:#C9D3E0;font-size:9pt}
@@ -324,7 +359,7 @@ export function welcomePackageHtml(content, { logoUrl = '/orozco-homes-logo.png'
     .cover{min-height:auto;padding:48px 16px 40px;gap:28px}
     .cover h1{font-size:22pt}
     h1{font-size:18pt}
-    .cards{grid-template-columns:1fr}
+    .cards,.photos{grid-template-columns:1fr}
     td.name{width:auto}
   }
   @page{size:letter;margin:.6in .7in}
