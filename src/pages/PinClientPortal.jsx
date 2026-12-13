@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { PortalProposals, PortalContracts } from '../components/PortalSignables';
 import ClientSchedule from '../components/ClientSchedule';
+import ClientSelections from '../components/ClientSelections';
 import { MESSAGE_PHOTO_ACCEPT, checkMessagePhoto, uploadPinMessagePhoto, messagePhotoUrl } from '../lib/messagePhotos';
 
 const STATUS_CFG = {
@@ -68,6 +69,11 @@ export default function PinClientPortal() {
   const [error, setError]     = useState('');
   const [lightbox, setLightbox] = useState(null);
   const [schedule, setSchedule] = useState(null); // null = not available (migration 067 not run)
+  const [selections, setSelections] = useState(null); // { specs, allowances } — null before migration 068
+  const [coSign, setCoSign] = useState(null);         // { id, action } while the client signs a change order
+  const [coName, setCoName] = useState('');
+  const [coBusy, setCoBusy] = useState(false);
+  const [coMsg, setCoMsg]   = useState('');
 
   // Message state
   const [msgInput, setMsgInput]   = useState('');
@@ -152,11 +158,13 @@ export default function PinClientPortal() {
     const projectId  = String(pinSession.projectId ?? '').trim();
 
 
-    const [{ data: result, error: err }, { data: sched }] = await Promise.all([
+    const [{ data: result, error: err }, { data: sched }, { data: sel }] = await Promise.all([
       supabase.rpc('get_pin_portal_data', { p_project_id: projectId, p_pin: pin }),
       supabase.rpc('get_pin_project_schedule', { p_project_id: projectId, p_pin: pin }),
+      supabase.rpc('get_pin_selections', { p_project_id: projectId, p_pin: pin }),
     ]);
     setSchedule(Array.isArray(sched) ? sched : null);
+    setSelections(sel && Array.isArray(sel.specs) ? sel : null);
 
     setLoading(false);
 
@@ -177,6 +185,34 @@ export default function PinClientPortal() {
 
     setData(result);
     setLocalMsgs(result.messages ?? []);
+  }
+
+  // Approve / decline a design selection (migration 068).
+  async function respondToSpec(specId, status, feedback = '') {
+    const { data: ok, error: err } = await supabase.rpc('pin_respond_to_spec', {
+      p_project_id: pinSession.projectId, p_pin: pinSession.pin, p_spec_id: specId, p_status: status, p_feedback: feedback,
+    });
+    if (err) return { error: err.message };
+    if (!ok) return { error: 'This selection was already answered. Refresh the page.' };
+    setSelections((prev) => ({ ...prev, specs: prev.specs.map((sp) => (sp.id === specId ? { ...sp, status, client_feedback: feedback } : sp)) }));
+    return {};
+  }
+
+  // Approve / decline a change order, signed with the typed name (migration 068).
+  async function signChangeOrder() {
+    if (!coSign || coName.trim().length < 2) { setCoMsg('Type your full name to sign.'); return; }
+    setCoBusy(true); setCoMsg('');
+    const { data: ok, error: err } = await supabase.rpc('pin_respond_to_change_order', {
+      p_project_id: pinSession.projectId, p_pin: pinSession.pin, p_change_id: coSign.id, p_action: coSign.action, p_signed_name: coName.trim(),
+    });
+    setCoBusy(false);
+    if (err) { setCoMsg(/function|schema cache/i.test(err.message) ? 'Approving here is not set up yet — please message us.' : err.message); return; }
+    if (!ok) { setCoMsg('This change order was already answered. Refresh the page.'); return; }
+    const now = new Date().toISOString();
+    setData((prev) => ({ ...prev, change_orders: (prev.change_orders ?? []).map((o) => (o.id === coSign.id
+      ? { ...o, status: coSign.action, ...(coSign.action === 'approved' ? { approved_at: now, approved_by: coName.trim() } : { declined_at: now }) }
+      : o)) }));
+    setCoSign(null); setCoName('');
   }
 
   function clearPhoto() {
@@ -400,11 +436,57 @@ export default function PinClientPortal() {
                                 {delta >= 0 ? '+' : ''}{fmt(delta)}
                               </span>
                             </div>
+                            {o.status === 'approved' && o.approved_by && (
+                              <p className="text-xs mt-2" style={{ color: '#065F46' }}>Approved by {o.approved_by}</p>
+                            )}
+                            {o.status === 'pending' && coSign?.id !== o.id && (
+                              <div className="flex gap-2 mt-3">
+                                <button type="button" onClick={() => { setCoSign({ id: o.id, action: 'approved' }); setCoMsg(''); }}
+                                  className="flex-1 rounded-xl text-sm font-bold" style={{ backgroundColor: '#065F46', color: '#fff', minHeight: '44px' }}>
+                                  ✓ Approve
+                                </button>
+                                <button type="button" onClick={() => { setCoSign({ id: o.id, action: 'declined' }); setCoMsg(''); }}
+                                  className="flex-1 rounded-xl text-sm font-bold" style={{ backgroundColor: '#FEF2F2', color: '#DC2626', border: '1px solid #FECACA', minHeight: '44px' }}>
+                                  ✕ Decline
+                                </button>
+                              </div>
+                            )}
+                            {o.status === 'pending' && coSign?.id === o.id && (
+                              <div className="mt-3 rounded-xl p-3" style={{ backgroundColor: '#F9F8F6', border: '1px solid #E8E6E1' }}>
+                                <p className="text-xs font-semibold mb-2" style={{ color: '#374151' }}>
+                                  {coSign.action === 'approved'
+                                    ? `To approve this change of ${delta >= 0 ? '+' : ''}${fmt(delta)}, type your full name. It is added to your project.`
+                                    : 'To decline this change order, type your full name.'}
+                                </p>
+                                <input value={coName} onChange={(e) => { setCoName(e.target.value.slice(0, 120)); setCoMsg(''); }} placeholder="Your full name"
+                                  aria-label="Your full name" autoComplete="name"
+                                  className="w-full px-3 py-2.5 rounded-xl text-sm focus:outline-none mb-2" style={{ backgroundColor: '#fff', border: '1.5px solid #E5E7EB', color: '#374151' }} />
+                                {coMsg && <p role="alert" className="text-xs font-semibold mb-2" style={{ color: '#DC2626' }}>{coMsg}</p>}
+                                <div className="grid grid-cols-2 gap-2">
+                                  <button type="button" onClick={() => { setCoSign(null); setCoName(''); setCoMsg(''); }}
+                                    className="rounded-xl text-sm font-bold" style={{ backgroundColor: '#fff', color: '#374151', border: '1px solid #E8E6E1', minHeight: '44px' }}>
+                                    Back
+                                  </button>
+                                  <button type="button" onClick={signChangeOrder} disabled={coBusy}
+                                    className="rounded-xl text-sm font-bold disabled:opacity-60"
+                                    style={{ backgroundColor: coSign.action === 'approved' ? '#065F46' : '#DC2626', color: '#fff', minHeight: '44px' }}>
+                                    {coBusy ? 'Saving…' : coSign.action === 'approved' ? 'Sign & approve' : 'Decline'}
+                                  </button>
+                                </div>
+                              </div>
+                            )}
                           </div>
                         </div>
                       );
                     })}
                   </div>
+                </Section>
+              )}
+
+              {/* Design selections + allowances */}
+              {selections?.specs?.length > 0 && (
+                <Section title="Design Selections">
+                  <ClientSelections specs={selections.specs} allowances={selections.allowances ?? []} onRespond={respondToSpec} />
                 </Section>
               )}
 

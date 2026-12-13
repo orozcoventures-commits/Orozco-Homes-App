@@ -4,9 +4,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import {
-  ITEM_KINDS, MAX_TEXT, SECTION_KINDS, defaultWelcomePackage, newSection, normalizeWelcomePackage, welcomePackageHtml, welcomeUrl,
+  ITEM_KINDS, MAX_PHOTOS, MAX_TEXT, SECTION_KINDS, defaultWelcomePackage, newSection, normalizeWelcomePackage, welcomePackageHtml, welcomeUrl,
 } from '../utils/welcomePackage';
 import { SECTION_MARKUP_HELP } from '../utils/proposalTemplate';
+import { WELCOME_PHOTO_ACCEPT, uploadWelcomePhoto } from '../lib/welcomePhotos';
 
 const NAVY = '#002147';
 const GOLD = '#D4AF37';
@@ -66,6 +67,60 @@ function Items({ section, set }) {
   );
 }
 
+// Photos section: upload (several at once), caption, reorder, remove.
+function Photos({ section, set }) {
+  const list = section.photos;
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const put = (next) => set({ ...section, photos: next });
+  async function add(files) {
+    setError('');
+    const room = MAX_PHOTOS - list.length;
+    const chosen = [...files].slice(0, room);
+    if (files.length > room) setError(`Up to ${MAX_PHOTOS} photos per section.`);
+    const added = [];
+    const problems = [];
+    for (let i = 0; i < chosen.length; i += 1) {
+      setBusy(`Uploading ${i + 1} of ${chosen.length}…`);
+      const res = await uploadWelcomePhoto(chosen[i]);
+      if (res.url) added.push({ url: res.url, caption: '' }); else problems.push(res.error);
+    }
+    setBusy('');
+    if (added.length) put([...list, ...added]);
+    if (problems.length) setError(problems.join(' '));
+  }
+  return (
+    <div className="space-y-2">
+      <div className="grid sm:grid-cols-2 gap-2">
+        {list.map((ph, i) => (
+          <div key={ph.url} className="rounded-lg p-2 flex gap-2" style={{ backgroundColor: '#F9F8F6', border: '1px solid #EEECE7' }}>
+            <img src={ph.url} alt="" className="w-24 h-18 object-cover rounded-md shrink-0" style={{ height: 72 }} />
+            <div className="flex-1 min-w-0 space-y-1.5">
+              <input value={ph.caption} onChange={(e) => put(list.map((x, j) => (j === i ? { ...x, caption: e.target.value.slice(0, 200) } : x)))}
+                placeholder="Caption (optional)" aria-label={`Photo ${i + 1} caption`}
+                className="w-full text-sm px-2 py-1 rounded-md focus:outline-none" style={box} />
+              <div className="flex gap-3">
+                {i > 0 && <button type="button" className={small} style={{ color: '#6B7280' }} onClick={() => { const n = [...list]; [n[i - 1], n[i]] = [n[i], n[i - 1]]; put(n); }}>Move up</button>}
+                <button type="button" className={small} style={{ color: '#9CA3AF' }} onClick={() => put(list.filter((_, j) => j !== i))}>Remove</button>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+      {list.length < MAX_PHOTOS && (
+        <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer"
+          style={{ border: '1px solid #BAE6FD', color: '#0369A1', backgroundColor: '#F0F9FF', opacity: busy ? 0.6 : 1 }}>
+          {busy || '+ Add photos'}
+          <input type="file" accept={WELCOME_PHOTO_ACCEPT} multiple className="sr-only" disabled={!!busy}
+            onChange={(e) => { const f = e.target.files; if (f?.length) add(f); e.target.value = ''; }} />
+        </label>
+      )}
+      {error && <p role="alert" className="text-xs font-semibold" style={{ color: '#DC2626' }}>{error}</p>}
+      <p className="text-[11px]" style={{ color: '#9CA3AF' }}>JPG, PNG or WEBP. Photos are made smaller automatically. Two photos per row; click Save to keep them.</p>
+    </div>
+  );
+}
+
 function SectionEditor({ section, index, count, set, move, remove }) {
   const k = section.kind;
   const label = `${SECTION_KINDS[k]}${section.title ? ` — ${section.title}` : section.eyebrow ? ` — ${section.eyebrow}` : ''}`;
@@ -103,6 +158,7 @@ function SectionEditor({ section, index, count, set, move, remove }) {
             </div>
           )}
           {ITEM_KINDS.has(k) && <Items section={section} set={set} />}
+          {k === 'photos' && <Photos section={section} set={set} />}
           {k === 'contact' && <p className="text-xs" style={{ color: '#6B7280' }}>Shows the contact details from “Cover & contact” above.</p>}
         </div>
       )}
