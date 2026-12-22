@@ -366,6 +366,7 @@ if (academyGate) {
 const presentationModal = document.getElementById('presentationModal');
 const presentationModalIframe = document.getElementById('presentationModalIframe');
 const presentationModalClose = document.getElementById('presentationModalClose');
+const presentationModalFullscreen = document.getElementById('presentationModalFullscreen');
 
 function openPresentationModal(src) {
   if (!src || !presentationModal || !presentationModalIframe) return;
@@ -381,6 +382,13 @@ function closePresentationModal() {
 
 document.querySelectorAll('.view-presentation-btn').forEach((btn) => {
   btn.addEventListener('click', () => openPresentationModal(btn.dataset.canvaSrc));
+});
+
+presentationModalFullscreen?.addEventListener('click', () => {
+  const requestFs = presentationModalIframe.requestFullscreen
+    || presentationModalIframe.webkitRequestFullscreen
+    || presentationModalIframe.mozRequestFullScreen;
+  requestFs?.call(presentationModalIframe);
 });
 
 presentationModalClose?.addEventListener('click', closePresentationModal);
