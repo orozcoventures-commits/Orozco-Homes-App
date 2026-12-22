@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { PortalProposals, PortalContracts } from '../components/PortalSignables';
 import ClientSchedule from '../components/ClientSchedule';
+import ClientPunchList from '../components/ClientPunchList';
 import ClientSelections from '../components/ClientSelections';
 import { MESSAGE_PHOTO_ACCEPT, checkMessagePhoto, uploadPinMessagePhoto, messagePhotoUrl } from '../lib/messagePhotos';
 
@@ -69,6 +70,7 @@ export default function PinClientPortal() {
   const [error, setError]     = useState('');
   const [lightbox, setLightbox] = useState(null);
   const [schedule, setSchedule] = useState(null); // null = not available (migration 067 not run)
+  const [punch, setPunch] = useState(null);       // null = not available (migration 072 not run)
   const [selections, setSelections] = useState(null); // { specs, allowances } — null before migration 068
   const [coSign, setCoSign] = useState(null);         // { id, action } while the client signs a change order
   const [coName, setCoName] = useState('');
@@ -150,6 +152,16 @@ export default function PinClientPortal() {
     });
   }, [pinSession, localMsgs]);
 
+  async function reportWarranty(title, details, name) {
+    const args = { p_project_id: String(pinSession.projectId ?? '').trim(), p_pin: String(pinSession.pin ?? '').trim() };
+    const { data, error } = await supabase.rpc('pin_report_warranty_issue', { ...args, p_title: title, p_details: details, p_name: name || pinSession.clientName || '' });
+    if (error) return error.message;
+    if (!data) return 'Could not send — please call us.';
+    const { data: pl } = await supabase.rpc('get_pin_project_punch', args);
+    if (pl && Array.isArray(pl.items)) setPunch(pl);
+    return null;
+  }
+
   async function fetchData() {
     setLoading(true);
     setError('');
@@ -158,13 +170,15 @@ export default function PinClientPortal() {
     const projectId  = String(pinSession.projectId ?? '').trim();
 
 
-    const [{ data: result, error: err }, { data: sched }, { data: sel }] = await Promise.all([
+    const [{ data: result, error: err }, { data: sched }, { data: sel }, { data: pl }] = await Promise.all([
       supabase.rpc('get_pin_portal_data', { p_project_id: projectId, p_pin: pin }),
       supabase.rpc('get_pin_project_schedule', { p_project_id: projectId, p_pin: pin }),
       supabase.rpc('get_pin_selections', { p_project_id: projectId, p_pin: pin }),
+      supabase.rpc('get_pin_project_punch', { p_project_id: projectId, p_pin: pin }),
     ]);
     setSchedule(Array.isArray(sched) ? sched : null);
     setSelections(sel && Array.isArray(sel.specs) ? sel : null);
+    setPunch(pl && Array.isArray(pl.items) ? pl : null);
 
     setLoading(false);
 
@@ -487,6 +501,15 @@ export default function PinClientPortal() {
               {selections?.specs?.length > 0 && (
                 <Section title="Design Selections">
                   <ClientSelections specs={selections.specs} allowances={selections.allowances ?? []} onRespond={respondToSpec} />
+                </Section>
+              )}
+
+              {/* Punch list + warranty requests */}
+              {punch && (punch.items.length > 0 || punch.stage === 'completed') && (
+                <Section title="Punch List & Warranty">
+                  <div className="rounded-2xl px-4 py-4" style={{ backgroundColor: '#fff', border: '1.5px solid #E8E6E1' }}>
+                    <ClientPunchList data={punch} onReport={reportWarranty} askName />
+                  </div>
                 </Section>
               )}
 

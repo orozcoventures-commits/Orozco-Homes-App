@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { useDesignSpecs } from '../hooks/useDesignSpecs';
 import UpdatePhotos from '../components/UpdatePhotos';
 import ClientSchedule from '../components/ClientSchedule';
+import ClientPunchList from '../components/ClientPunchList';
 import ClientSelections from '../components/ClientSelections';
 import { sortLog, weekLabel } from '../utils/weeklyUpdates';
 
@@ -120,6 +121,7 @@ export default function ClientPortal() {
   const [recentPhotos, setRecentPhotos] = useState([]);
   const [pendingOrders,setPendingOrders] = useState(0);
   const [schedule,     setSchedule]     = useState(null); // null = not available (migration 067 not run)
+  const [punch,        setPunch]        = useState(null); // null = not available (migration 072 not run)
   const [loading,      setLoading]      = useState(false);
 
   useEffect(() => {
@@ -128,12 +130,13 @@ export default function ClientPortal() {
     (async () => {
       setLoading(true);
       // The whole weekly log (migration 065 keeps one entry per week).
-      const [{ data: log }, { count }, { data: recent }, { data: sched }] = await Promise.all([
+      const [{ data: log }, { count }, { data: recent }, { data: sched }, { data: pl }] = await Promise.all([
         supabase.from('weekly_updates').select('*').eq('project_id', project.id).order('updated_at', { ascending: false }).limit(104),
         supabase.from('change_works').select('id', { count: 'exact', head: true }).eq('project_id', project.id).eq('status', 'pending'),
         supabase.from('photo_logs').select('id, image_url, caption, created_at').eq('project_id', project.id)
           .not('image_url', 'is', null).order('created_at', { ascending: false }).limit(6),
         supabase.rpc('get_project_schedule', { p_project_id: project.id }),
+        supabase.rpc('get_project_punch', { p_project_id: project.id }),
       ]);
       const sorted = sortLog(log);
       const ids = [...new Set(sorted.flatMap((u) => u.photo_ids ?? []))];
@@ -147,10 +150,20 @@ export default function ClientPortal() {
       setRecentPhotos(recent ?? []);
       setPendingOrders(count ?? 0);
       setSchedule(Array.isArray(sched) ? sched : null);
+      setPunch(pl && Array.isArray(pl.items) ? pl : null);
       setLoading(false);
     })();
     return () => { live = false; };
   }, [project?.id]);
+
+  async function reportWarranty(title, details) {
+    const { data, error } = await supabase.rpc('report_warranty_issue', { p_project_id: project.id, p_title: title, p_details: details });
+    if (error) return error.message;
+    if (!data) return 'Could not send — please call us.';
+    const { data: pl } = await supabase.rpc('get_project_punch', { p_project_id: project.id });
+    if (pl && Array.isArray(pl.items)) setPunch(pl);
+    return null;
+  }
 
   const photosOf = (u) => (u?.photo_ids ?? []).map((id) => photos[id]).filter(Boolean);
 
@@ -220,6 +233,13 @@ export default function ClientPortal() {
             <div className="rounded-2xl p-6 mb-8" style={{ backgroundColor: '#fff', border: '1.5px solid #E8E6E1', boxShadow: '0 2px 12px rgba(0,33,71,0.06)' }}>
               <h3 className="font-bold text-base mb-2" style={{ color: '#002147' }}>Schedule</h3>
               <ClientSchedule items={schedule} />
+            </div>
+          )}
+
+          {punch && (punch.items.length > 0 || punch.stage === 'completed') && (
+            <div className="rounded-2xl p-6 mb-8" style={{ backgroundColor: '#fff', border: '1.5px solid #E8E6E1', boxShadow: '0 2px 12px rgba(0,33,71,0.06)' }}>
+              <h3 className="font-bold text-base mb-2" style={{ color: '#002147' }}>Punch List &amp; Warranty</h3>
+              <ClientPunchList data={punch} onReport={reportWarranty} />
             </div>
           )}
 
