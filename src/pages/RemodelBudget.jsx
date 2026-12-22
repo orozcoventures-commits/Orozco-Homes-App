@@ -15,6 +15,7 @@ import { supabase } from '../lib/supabase';
 import { selectProjects } from '../lib/projectList';
 import ProjectOptions from '../components/ProjectOptions';
 import BudgetVersions from '../components/BudgetVersions';
+import EstimateAccuracy from '../components/EstimateAccuracy';
 import { fetchCatalog, catalogUnitLabel } from '../lib/costCatalog';
 import { useProject } from '../context/ProjectContext';
 import { buildContractPrefill, buildProposalPrefill } from '../utils/contractPrefill';
@@ -2025,6 +2026,24 @@ export default function RemodelBudget() {
     };
   }, [config, lineVals, inputs.sqft, changeOrdersTotal, actualVals, pctRates.profitPct]);
 
+  // ── Line budgets for "Estimate accuracy — all jobs" (migration 073) ─────────
+  // Saves each line's amount and the totals as calculated here, so the
+  // across-jobs summary never re-does the estimate math. Runs a moment after
+  // the estimate is opened or changed; silent before migration 073.
+  const summarySnapshot = currentProjectId && config && !budgetLoading
+    ? JSON.stringify({ p: currentProjectId, ...versionSnapshot(), budget: undefined, targetPct: pctRates.profitPct })
+    : '';
+  useEffect(() => {
+    if (!summarySnapshot) return undefined;
+    const timer = setTimeout(() => {
+      if (syncingRef.current) return;
+      const { p, ...summary } = JSON.parse(summarySnapshot);
+      supabase.from('remodel_budgets').update({ summary_json: { ...summary, saved_at: new Date().toISOString() } })
+        .eq('project_id', p).then(() => {});
+    }, 2500);
+    return () => clearTimeout(timer);
+  }, [summarySnapshot]);
+
   // ── Event handlers ──────────────────────────────────────────────────────────
   function handleLineChange(wbs, num)  {
     setUserVals((p) => ({ ...p, [wbs]: num })); setOverrideFlags((p) => ({ ...p, [wbs]: true }));
@@ -3076,6 +3095,9 @@ ${sheets}
       <div className="-mt-3 mb-5">
         <BudgetVersions projectId={currentProjectId} getSnapshot={versionSnapshot} onRestore={restoreVersion} />
       </div>
+
+      {/* Which trades run over / under across jobs (migration 073) */}
+      <EstimateAccuracy onOpenProject={(id) => { setSelectedProjId(id); setDeleteMsg(null); window.scrollTo({ top: 0, behavior: 'smooth' }); }} />
 
       {/* Project type selector */}
       <div className="rounded-2xl p-5 mb-5"
