@@ -306,6 +306,13 @@ export const GUIDE_SECTIONS = [
         'Enter what you spent on that line as Material, Labor and Subcontractor.',
         'The estimate shows Budget vs Actual and the variance (red = over budget) for each line and section.',
       ] },
+      { heading: 'Estimate accuracy — all jobs', steps: [
+        'Near the top of Remodel Estimates, click “Estimate accuracy — all jobs”.',
+        '“By trade” adds up budget vs actual for each section (Tile, Plumbing…) over your Completed jobs, and shows how many jobs ran over. Red = runs over, consider raising prices; blue = runs under.',
+        '“By job” shows each job’s price, cost budget, actual cost and real margin against your target. Click a job to open its estimate.',
+        'Use it to adjust prices: if a trade runs over on several jobs, raise its prices in the Cost Catalog or your template.',
+      ] },
+      { tip: 'Only lines with an actual cost are compared, and real margin shows once a job is Completed — enter all of a job’s costs from QuickBooks for it to be right. An estimate made before this feature is included after you open it once.' },
       { tip: 'Approved change orders appear in the totals as “Approved Change Orders” — you don’t need to add them as lines.' },
     ],
   },
