@@ -1,7 +1,7 @@
 import { groupByStage } from '../utils/projectStages';
 
 // <option>s for a project <select>, grouped Active → Potential → On Hold →
-// Completed. Before migration 055 every project counts as Active, so the list
+// Completed → Lost. Before migration 055 every project counts as Active, so the list
 // looks as it did (one group, shown without a heading).
 export default function ProjectOptions({ projects }) {
   const groups = groupByStage(projects);
