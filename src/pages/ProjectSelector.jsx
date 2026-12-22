@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase';
 import { useProject } from '../context/ProjectContext';
 import { useAuth } from '../context/AuthContext';
 import { STAGES, stageOf, stageInfo, groupByStage } from '../utils/projectStages';
+import FollowUpList from '../components/FollowUpList';
 
 const STATUS_CFG = {
   'on-track':  { dot: '#10B981', text: 'On Track',        bg: '#ECFDF5', color: '#065F46' },
@@ -76,13 +77,15 @@ export default function ProjectSelector() {
     async function fetchProjects() {
       const cols = `
           id, project_name, label, category, created_at, project_pin,
-          managed_client:clients(full_name, email),
+          managed_client:clients(full_name, email, phone),
           client_profile:profiles(full_name),
           weekly_updates(status, progress_percent, current_phase, updated_at)`;
-      // Stage is read for admins (migration 055); without it the list loads as before.
-      let { data, error } = await supabase.from('projects')
-        .select(isAdmin ? `${cols}, stage` : cols).order('created_at', { ascending: false });
-      if (error && isAdmin) ({ data } = await supabase.from('projects').select(cols).order('created_at', { ascending: false }));
+      // Stage (migration 055) and when it changed (070) are read for admins;
+      // without them the list loads as before.
+      const load = (c) => supabase.from('projects').select(c).order('created_at', { ascending: false });
+      let { data, error } = await load(isAdmin ? `${cols}, stage, stage_changed_at` : cols);
+      if (error && isAdmin) ({ data, error } = await load(`${cols}, stage`));
+      if (error && isAdmin) ({ data } = await load(cols));
 
       const enriched = (data ?? []).map((p) => ({
         ...p,
@@ -122,11 +125,14 @@ export default function ProjectSelector() {
   const [stageError,    setStageError]    = useState('');
   async function changeStage(project, stage) {
     const before = project.stage;
-    setDbProjects((list) => list.map((p) => (p.id === project.id ? { ...p, stage } : p)));
+    const beforeAt = project.stage_changed_at;
+    // The database also sets stage_changed_at (migration 070); mirror it here.
+    const now = new Date().toISOString();
+    setDbProjects((list) => list.map((p) => (p.id === project.id ? { ...p, stage, ...('stage_changed_at' in p ? { stage_changed_at: now } : {}) } : p)));
     setStageError('');
     const { error } = await supabase.from('projects').update({ stage }).eq('id', project.id);
     if (error) {
-      setDbProjects((list) => list.map((p) => (p.id === project.id ? { ...p, stage: before } : p)));
+      setDbProjects((list) => list.map((p) => (p.id === project.id ? { ...p, stage: before, ...('stage_changed_at' in p ? { stage_changed_at: beforeAt } : {}) } : p)));
       setStageError(/stage/.test(error.message ?? '')
         ? 'Stages are not saved yet — run migration 055 in Supabase first.'
         : `Stage not saved: ${error.message}`);
@@ -204,6 +210,8 @@ export default function ProjectSelector() {
           )}
         </button>
       )}
+
+      {!loadingProjects && <FollowUpList projects={dbProjects} onOpen={openDbProject} />}
 
       {loadingProjects ? (
         <div className="flex items-center gap-3 py-10 justify-center">

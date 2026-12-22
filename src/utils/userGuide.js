@@ -76,9 +76,9 @@ export const GUIDE_SECTIONS = [
   {
     id: 'dashboard', group: 'home', roles: ADMIN, page: 'home', pageLabel: 'Dashboard',
     title: 'Dashboard',
-    summary: 'All projects by stage, and money owed to you.',
+    summary: 'All projects by stage, follow-ups, and money owed to you.',
     content: [
-      { body: 'The Dashboard is the first page you see. It lists every project grouped by stage, and an “Owed to you” card with payments that are due or overdue.' },
+      { body: 'The Dashboard is the first page you see. It lists every project grouped by stage, a “Follow up” list of clients to call, and an “Owed to you” card with payments that are due or overdue.' },
       { heading: 'Project stages', list: [
         { term: 'Potential', desc: 'Not approved yet (you are estimating or waiting on the proposal).' },
         { term: 'Active', desc: 'Approved — work is happening.' },
@@ -91,6 +91,13 @@ export const GUIDE_SECTIONS = [
         'Click “+ New Project” to create a project for a client.',
         'Check “Owed to you” for invoiced and overdue payments (overdue ones are red).',
       ] },
+      { heading: 'Follow up', steps: [
+        'An On Hold project shows in “Follow up” 60 days after it was put on hold; a Potential project 14 days after it became Potential — or after your last follow-up.',
+        'Call, text or email the client — their phone and email are on the row (tap the phone number on a phone to call).',
+        'Click “Followed up”, type what happened (only you see it) and pick the next follow-up date. Save — it leaves the list until that date.',
+        'If they are ready to go ahead, change the project’s stage to Active. Active and Completed projects never show in Follow up.',
+      ] },
+      { tip: 'When nothing is due, a line under the title tells you the next follow-up and its date.' },
     ],
   },
 
