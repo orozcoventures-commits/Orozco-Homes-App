@@ -336,7 +336,7 @@ export default function AdminCreateProject() {
           {/* Stage */}
           <Field label="Stage">
             <StyledSelect value={stage} onChange={(e) => setStage(e.target.value)}>
-              {[...STAGES].sort((a, b) => (a.key === 'potential' ? -1 : b.key === 'potential' ? 1 : 0)).map((o) => (
+              {STAGES.filter((s) => s.key !== 'lost').sort((a, b) => (a.key === 'potential' ? -1 : b.key === 'potential' ? 1 : 0)).map((o) => (
                 <option key={o.key} value={o.key}>{o.label} — {o.hint}</option>
               ))}
             </StyledSelect>

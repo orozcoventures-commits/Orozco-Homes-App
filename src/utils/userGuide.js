@@ -84,9 +84,12 @@ export const GUIDE_SECTIONS = [
         { term: 'Active', desc: 'Approved — work is happening.' },
         { term: 'On Hold', desc: 'Approved but paused.' },
         { term: 'Completed', desc: 'Finished. Hidden unless you click “Show completed”.' },
+        { term: 'Lost', desc: 'The client decided not to work with us. Hidden unless you click “Show lost”.' },
       ] },
       { heading: 'Things you can do', steps: [
         'Change a project’s stage with the stage drop-down on its card.',
+        'Choosing Lost asks why: pick a reason (another contractor, price / budget, timing, decided not to do it, other), add a note if you want, and click “Move to Lost”. Only you see the reason — it shows on the card under Lost.',
+        'If a lost client comes back, change the stage back to Potential — the estimate and everything else are still there.',
         'Click “View →” on a project to open it — the other pages then show that project.',
         'Click “+ New Project” to create a project for a client.',
         'Check “Owed to you” for invoiced and overdue payments (overdue ones are red).',

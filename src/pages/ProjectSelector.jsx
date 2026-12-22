@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
 import { useProject } from '../context/ProjectContext';
 import { useAuth } from '../context/AuthContext';
-import { STAGES, stageOf, stageInfo, groupByStage } from '../utils/projectStages';
+import { STAGES, HIDDEN_STAGES, LOST_REASONS, stageOf, stageInfo, groupByStage, lostReasonLabel } from '../utils/projectStages';
 import FollowUpList from '../components/FollowUpList';
 
 const STATUS_CFG = {
@@ -117,12 +117,42 @@ export default function ProjectSelector() {
     })();
   }, [isAuthenticated, isAdmin]);
 
+  // Why lost projects were lost (migration 071, admin only). null until loaded
+  // or when the table is not there yet.
+  const [lostReasons, setLostReasons] = useState(null);
+  useEffect(() => {
+    if (!isAuthenticated || !isAdmin) return;
+    supabase.from('project_lost_reasons').select('project_id, reason, note, lost_at').then(({ data, error }) => {
+      if (error) return;
+      setLostReasons(Object.fromEntries((data ?? []).map((r) => [r.project_id, r])));
+    });
+  }, [isAuthenticated, isAdmin]);
+
   function openDbProject(project) {
     dispatch({ type: 'SET_DB_PROJECT', project });
   }
 
-  const [showCompleted, setShowCompleted] = useState(false);
-  const [stageError,    setStageError]    = useState('');
+  const [shown,      setShown]      = useState({}); // hidden stages the user opened
+  const [stageError, setStageError] = useState('');
+  // Moving a project to Lost asks why first.
+  const [losing, setLosing] = useState(null); // { id, reason, note, busy }
+
+  function pickStage(project, stage) {
+    if (stage === 'lost') { setStageError(''); setLosing({ id: project.id, reason: '', note: '', busy: false }); return; }
+    changeStage(project, stage);
+  }
+  async function saveLost(project) {
+    if (!losing.reason) return;
+    setLosing((l) => ({ ...l, busy: true }));
+    if (!(await changeStage(project, 'lost'))) { setLosing(null); return; }
+    const row = { project_id: project.id, reason: losing.reason, note: losing.note.trim().slice(0, 1000), lost_at: new Date().toISOString() };
+    const { error } = await supabase.from('project_lost_reasons').upsert(row);
+    if (error) setStageError(`Moved to Lost, but the reason was not saved: ${error.message}`);
+    else setLostReasons((m) => ({ ...(m ?? {}), [project.id]: row }));
+    setLosing(null);
+  }
+
+  // Returns true when saved.
   async function changeStage(project, stage) {
     const before = project.stage;
     const beforeAt = project.stage_changed_at;
@@ -133,10 +163,14 @@ export default function ProjectSelector() {
     const { error } = await supabase.from('projects').update({ stage }).eq('id', project.id);
     if (error) {
       setDbProjects((list) => list.map((p) => (p.id === project.id ? { ...p, stage: before, ...('stage_changed_at' in p ? { stage_changed_at: beforeAt } : {}) } : p)));
-      setStageError(/stage/.test(error.message ?? '')
-        ? 'Stages are not saved yet — run migration 055 in Supabase first.'
-        : `Stage not saved: ${error.message}`);
+      setStageError(!/stage/.test(error.message ?? '')
+        ? `Stage not saved: ${error.message}`
+        : stage === 'lost'
+          ? 'The Lost stage is not set up yet — run migration 071 in Supabase first.'
+          : 'Stages are not saved yet — run migration 055 in Supabase first.');
+      return false;
     }
+    return true;
   }
 
   // ── Client view ───────────────────────────────────────────────────────────
@@ -231,16 +265,17 @@ export default function ProjectSelector() {
         <div className="space-y-8">
           {stageError && <p role="alert" className="text-sm font-semibold" style={{ color: '#DC2626' }}>{stageError}</p>}
           {groupByStage(dbProjects).map(({ stage, projects }) => {
-            const hidden = stage.key === 'completed' && !showCompleted;
+            const hideable = HIDDEN_STAGES.includes(stage.key);
+            const hidden = hideable && !shown[stage.key];
             return (
               <section key={stage.key} aria-labelledby={`stage-${stage.key}`}>
                 <div className="flex items-center gap-3 mb-3">
                   <h3 id={`stage-${stage.key}`} className="text-xs font-bold tracking-[0.14em] uppercase" style={{ color: stage.color }}>
                     {stage.label} <span style={{ color: '#9CA3AF' }}>({projects.length})</span>
                   </h3>
-                  {stage.key === 'completed' && (
-                    <button type="button" onClick={() => setShowCompleted((v) => !v)} className="text-xs font-semibold hover:underline focus:outline-none" style={{ color: '#6B7280' }}>
-                      {showCompleted ? 'Hide completed' : 'Show completed'}
+                  {hideable && (
+                    <button type="button" onClick={() => setShown((m) => ({ ...m, [stage.key]: !m[stage.key] }))} className="text-xs font-semibold hover:underline focus:outline-none" style={{ color: '#6B7280' }}>
+                      {hidden ? `Show ${stage.label.toLowerCase()}` : `Hide ${stage.label.toLowerCase()}`}
                     </button>
                   )}
                 </div>
@@ -251,13 +286,46 @@ export default function ProjectSelector() {
                         <DbProjectCard project={p} onClick={() => openDbProject(p)} />
                         <label className="flex items-center gap-2 px-1 text-xs" style={{ color: '#6B7280' }}>
                           Stage
-                          <select value={stageOf(p)} onChange={(e) => changeStage(p, e.target.value)}
+                          <select value={losing?.id === p.id ? 'lost' : stageOf(p)} onChange={(e) => pickStage(p, e.target.value)}
+                            disabled={losing?.id === p.id}
                             aria-label={`Stage for ${p.project_name}`}
                             className="text-xs font-semibold rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-yellow-300"
                             style={{ border: `1px solid ${stageInfo(stageOf(p)).border}`, backgroundColor: stageInfo(stageOf(p)).bg, color: stageInfo(stageOf(p)).color }}>
                             {STAGES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
                           </select>
                         </label>
+                        {stageOf(p) === 'lost' && lostReasons?.[p.id] && (
+                          <p className="px-1 text-xs" style={{ color: '#991B1B' }} data-testid="lost-reason">
+                            {lostReasonLabel(lostReasons[p.id].reason)}{lostReasons[p.id].note ? ` — ${lostReasons[p.id].note}` : ''}
+                          </p>
+                        )}
+                        {losing?.id === p.id && (
+                          <div className="rounded-xl p-3 space-y-2" style={{ backgroundColor: '#FEF2F2', border: '1px solid #FECACA' }} data-testid="lost-form">
+                            <p className="text-xs font-bold" style={{ color: '#991B1B' }}>Why was it lost? (only you see this)</p>
+                            <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Reason">
+                              {LOST_REASONS.map((r) => (
+                                <button key={r.key} type="button" role="radio" aria-checked={losing.reason === r.key}
+                                  onClick={() => setLosing((l) => ({ ...l, reason: r.key }))}
+                                  className="text-xs font-semibold px-2.5 py-1 rounded-full"
+                                  style={losing.reason === r.key
+                                    ? { backgroundColor: '#991B1B', color: '#fff', border: '1px solid #991B1B' }
+                                    : { backgroundColor: '#fff', color: '#374151', border: '1px solid #D1D5DB' }}>
+                                  {r.label}
+                                </button>
+                              ))}
+                            </div>
+                            <textarea value={losing.note} onChange={(e) => setLosing((l) => ({ ...l, note: e.target.value.slice(0, 1000) }))} rows={2}
+                              placeholder="Note (optional) — e.g. other bid was $8k lower"
+                              className="w-full text-xs px-2 py-1.5 rounded-lg focus:outline-none" style={{ border: '1px solid #D1D5DB', backgroundColor: '#fff' }} />
+                            <div className="flex gap-2">
+                              <button type="button" onClick={() => saveLost(p)} disabled={!losing.reason || losing.busy}
+                                className="px-3 py-1.5 rounded-lg text-xs font-bold disabled:opacity-50" style={{ backgroundColor: '#991B1B', color: '#fff' }}>
+                                {losing.busy ? 'Saving…' : 'Move to Lost'}
+                              </button>
+                              <button type="button" onClick={() => setLosing(null)} disabled={losing.busy} className="px-3 py-1.5 rounded-lg text-xs font-semibold" style={{ color: '#6B7280' }}>Cancel</button>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>

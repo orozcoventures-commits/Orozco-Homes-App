@@ -20,7 +20,7 @@ const NAV_SECTIONS = [
 
 const CONTRACTOR_TOOLS = [
   {
-    // Projects grouped by stage (Active, Potential, On Hold, Completed).
+    // Projects grouped by stage (Active, Potential, On Hold, Completed, Lost).
     label: 'Dashboard',
     page: 'home',
     adminOnly: true,
