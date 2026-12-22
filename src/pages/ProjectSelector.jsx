@@ -117,6 +117,26 @@ export default function ProjectSelector() {
     })();
   }, [isAuthenticated, isAdmin]);
 
+  // Open warranty requests and punch-list items (migration 072): project id →
+  // { warranty, punch } counts. Silent when the table is not there yet.
+  const [punchOpen, setPunchOpen] = useState(null);
+  useEffect(() => {
+    if (!isAuthenticated || !isAdmin) return;
+    supabase.from('project_punch_items').select('project_id, kind').neq('status', 'done').then(({ data, error }) => {
+      if (error) return;
+      const map = {};
+      for (const r of data ?? []) {
+        map[r.project_id] ??= { warranty: 0, punch: 0 };
+        map[r.project_id][r.kind] += 1;
+      }
+      setPunchOpen(map);
+    });
+  }, [isAuthenticated, isAdmin]);
+  function openPunch(project) {
+    dispatch({ type: 'SET_DB_PROJECT', project });
+    dispatch({ type: 'SET_PAGE', page: 'punch-list' });
+  }
+
   // Why lost projects were lost (migration 071, admin only). null until loaded
   // or when the table is not there yet.
   const [lostReasons, setLostReasons] = useState(null);
@@ -226,9 +246,28 @@ export default function ProjectSelector() {
         </button>
       </div>
 
+      {(() => {
+        const list = dbProjects.filter((p) => punchOpen?.[p.id]?.warranty > 0);
+        if (!list.length) return null;
+        const total = list.reduce((s, p) => s + punchOpen[p.id].warranty, 0);
+        return (
+          <div className="w-full sm:w-auto inline-block align-top rounded-2xl px-5 py-3 mb-6 mr-4" style={{ backgroundColor: '#FFF7ED', border: '1.5px solid #FDBA74' }} data-testid="warranty-card">
+            <p className="text-[11px] font-bold uppercase tracking-wider" style={{ color: '#9A3412' }}>Warranty requests</p>
+            <p className="text-xl font-extrabold" style={{ color: '#002147' }}>{total} open</p>
+            <div className="flex flex-wrap gap-x-3 gap-y-0.5">
+              {list.map((p) => (
+                <button key={p.id} type="button" onClick={() => openPunch(p)} className="text-xs font-semibold hover:underline focus:outline-none focus:underline" style={{ color: '#9A3412' }}>
+                  {p.project_name} ({punchOpen[p.id].warranty}) →
+                </button>
+              ))}
+            </div>
+          </div>
+        );
+      })()}
+
       {owed && (owed.total > 0 || owed.overdue > 0) && (
         <button type="button" onClick={() => dispatch({ type: 'SET_PAGE', page: 'payments' })} data-testid="owed-card"
-          className="w-full sm:w-auto text-left rounded-2xl px-5 py-3 mb-6 focus:outline-none"
+          className="w-full sm:w-auto inline-block align-top text-left rounded-2xl px-5 py-3 mb-6 focus:outline-none"
           style={{ backgroundColor: '#FFFBEB', border: '1.5px solid #FDE68A' }}>
           <p className="text-[11px] font-bold uppercase tracking-wider" style={{ color: '#92400E' }}>Owed to you</p>
           <p className="text-xl font-extrabold" style={{ color: '#002147' }}>
@@ -294,6 +333,11 @@ export default function ProjectSelector() {
                             {STAGES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
                           </select>
                         </label>
+                        {punchOpen?.[p.id]?.punch > 0 && (
+                          <button type="button" onClick={() => openPunch(p)} className="px-1 text-left text-xs font-semibold hover:underline focus:outline-none" style={{ color: '#92400E' }} data-testid="punch-count">
+                            Punch list: {punchOpen[p.id].punch} to do →
+                          </button>
+                        )}
                         {stageOf(p) === 'lost' && lostReasons?.[p.id] && (
                           <p className="px-1 text-xs" style={{ color: '#991B1B' }} data-testid="lost-reason">
                             {lostReasonLabel(lostReasons[p.id].reason)}{lostReasons[p.id].note ? ` — ${lostReasons[p.id].note}` : ''}

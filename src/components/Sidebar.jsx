@@ -13,7 +13,7 @@ const NAV_SECTIONS = [
   { title: 'Home',          items: [['home', 'Dashboard']] },
   { title: 'Sales',         items: [['manage-clients', 'Clients'], ['questionnaires', 'Questionnaires'], ['proposals', 'Proposals'], ['contracts', 'Contracts'], ['welcome-package', 'Welcome Package']] },
   { title: 'Estimating',    items: [['remodel-budget', 'Remodel Estimates'], ['new-home-budget', 'New Home Estimates'], ['cost-catalog', 'Cost Catalog']] },
-  { title: 'Projects',      items: [['schedule', 'Schedule'], ['subcontractors', 'Subcontractors'], ['weekly-updates', 'Progress Updates'], ['photo-log', 'Photos'], ['designer-workspace', 'Selections'], ['approvals', 'Change Orders'], ['payments', 'Payments']] },
+  { title: 'Projects',      items: [['schedule', 'Schedule'], ['subcontractors', 'Subcontractors'], ['weekly-updates', 'Progress Updates'], ['photo-log', 'Photos'], ['designer-workspace', 'Selections'], ['approvals', 'Change Orders'], ['punch-list', 'Punch List'], ['payments', 'Payments']] },
   { title: 'Communication', items: [['messages', 'Messages'], ['client-portal', 'Client Portal']] },
   { title: 'Help',          items: [['readme', 'User Guide']] },
 ];
@@ -175,6 +175,18 @@ const CONTRACTOR_TOOLS = [
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
         <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
         <polyline points="14 2 14 8 20 8" /><polyline points="9 15 11 17 15 13" />
+      </svg>
+    ),
+  },
+  {
+    // Final fixes before closing a job, and warranty requests (migration 072).
+    label: 'Punch List',
+    page: 'punch-list',
+    adminOnly: true,
+    badge: null,
+    icon: (
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M9 11l3 3L22 4" /><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
       </svg>
     ),
   },

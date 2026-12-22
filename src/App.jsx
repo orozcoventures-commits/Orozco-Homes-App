@@ -19,6 +19,7 @@ import ContractBuilder from './pages/ContractBuilder';
 import Proposals from './pages/Proposals';
 import WelcomePackage from './pages/WelcomePackage';
 import Payments from './pages/Payments';
+import PunchList from './pages/PunchList';
 import PublicWelcomePackage from './pages/PublicWelcomePackage';
 import Questionnaires from './pages/Questionnaires';
 import PublicQuestionnaire from './pages/PublicQuestionnaire';
@@ -180,11 +181,12 @@ function AppContent() {
           {page === 'cost-catalog'       && <CostCatalog />}
           {page === 'schedule'           && <ScheduleCalendar />}
           {page === 'payments'           && <Payments />}
+          {page === 'punch-list'         && <PunchList />}
           {page === 'designer-workspace' && <DesignerWorkspace />}
           {page === 'readme'             && <ReadMe />}
           {!['home','client-portal','photo-log','approvals','messages',
               'weekly-updates','create-project','manage-clients','questionnaires','proposals','contracts','welcome-package','subcontractors',
-              'new-home-budget','remodel-budget','cost-catalog','schedule','payments','designer-workspace','readme'].includes(page) && (
+              'new-home-budget','remodel-budget','cost-catalog','schedule','payments','punch-list','designer-workspace','readme'].includes(page) && (
             <div className="flex flex-col items-center justify-center py-32 px-6 text-center">
               <div
                 className="w-14 h-14 rounded-2xl flex items-center justify-center mb-5"

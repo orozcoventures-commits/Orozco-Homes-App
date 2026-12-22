@@ -78,7 +78,7 @@ export const GUIDE_SECTIONS = [
     title: 'Dashboard',
     summary: 'All projects by stage, follow-ups, and money owed to you.',
     content: [
-      { body: 'The Dashboard is the first page you see. It lists every project grouped by stage, a “Follow up” list of clients to call, and an “Owed to you” card with payments that are due or overdue.' },
+      { body: 'The Dashboard is the first page you see. It lists every project grouped by stage, a “Follow up” list of clients to call, a “Warranty requests” card when clients report problems, and an “Owed to you” card with payments that are due or overdue.' },
       { heading: 'Project stages', list: [
         { term: 'Potential', desc: 'Not approved yet (you are estimating or waiting on the proposal).' },
         { term: 'Active', desc: 'Approved — work is happening.' },
@@ -493,6 +493,31 @@ export const GUIDE_SECTIONS = [
     ],
   },
 
+  {
+    id: 'punch-list', group: 'projects', roles: ADMIN, page: 'punch-list', pageLabel: 'Punch List',
+    title: 'Punch List & Warranty',
+    summary: 'Final fixes before closing a job, and warranty requests after it.',
+    content: [
+      { heading: 'Punch list (end of the job)', steps: [
+        'Projects → Punch List → pick the project.',
+        'At the final walk-through, type each fix under “Punch list” and click Add (e.g. “Touch up paint by the back door”).',
+        'As you go, set each item To do → Scheduled → Done. The client sees the list in their portal as “Final checklist”.',
+        'When everything is done, change the project’s stage to Completed on the Dashboard.',
+      ] },
+      { heading: 'Warranty requests (after the job)', steps: [
+        'Once a project’s stage is Completed, the client sees a “Report a problem” button in their portal (both sign-in options).',
+        'New requests show on the Dashboard in an orange “Warranty requests” card. Click the project name to open it here.',
+        'Type a “Note to client” (e.g. “We’ll be there Tuesday morning”) — the client sees it — and set the status to Scheduled, then Done when fixed.',
+        'If a client calls or texts instead, add the request yourself under “Warranty requests”.',
+      ] },
+      { list: [
+        { term: 'What the client sees', desc: 'Each item’s title, details, status and your note to client. Nothing else.' },
+        { term: 'Dashboard', desc: 'Project cards show “Punch list: N to do” while items are open.' },
+      ] },
+      { tip: 'The contract gives a one-year workmanship warranty. The date a request was reported is shown on each item, so you can check it was within the warranty.' },
+    ],
+  },
+
   // ── Communication ──────────────────────────────────────────────────────────
   {
     id: 'messages', group: 'comms', roles: ['admin', 'client'], page: 'messages', pageLabel: 'Messages',
@@ -511,7 +536,7 @@ export const GUIDE_SECTIONS = [
     title: 'Client Portal (what your client sees)',
     summary: 'Preview the client’s view of a project.',
     content: [
-      { body: 'Open a project from the Dashboard, then Communication → Client Portal to see the “Contractor View” of what the client sees: project status and phase, overall progress, this week’s update and photos, past updates, the schedule (task names, dates and status), the progress gallery, design selections to approve, proposals and contracts to sign, and change orders.' },
+      { body: 'Open a project from the Dashboard, then Communication → Client Portal to see the “Contractor View” of what the client sees: project status and phase, overall progress, this week’s update and photos, past updates, the schedule (task names, dates and status), the progress gallery, design selections to approve, proposals and contracts to sign, change orders, and the punch list and warranty requests.' },
       { tip: 'Check it after posting a weekly update or sending a document, to be sure it looks right to the client.' },
     ],
   },
@@ -531,6 +556,7 @@ export const GUIDE_SECTIONS = [
         { term: 'Sign documents', desc: 'Proposals and contracts sent to you can be reviewed and signed right in the portal.' },
         { term: 'Approve selections', desc: 'Approve or decline materials and finishes, with a note, and see how they compare with your allowances. Works with both sign-in options.' },
         { term: 'Approve change orders', desc: 'Review the cost change and approve or decline it. In the PIN portal you sign by typing your full name.' },
+        { term: 'Final checklist & warranty', desc: 'Near the end of the job, see the last items we will finish. After the job is complete, click “Report a problem” to tell us about anything covered by your one-year warranty — you’ll see our reply and when it’s fixed. For a water leak or anything urgent, call us right away.' },
         { term: 'Message us', desc: 'Ask questions and send photos any time.' },
       ] },
     ],
