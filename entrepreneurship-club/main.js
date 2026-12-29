@@ -381,7 +381,10 @@ function closePresentationModal() {
 }
 
 document.querySelectorAll('.view-presentation-btn').forEach((btn) => {
-  btn.addEventListener('click', () => openPresentationModal(btn.dataset.canvaSrc));
+  btn.addEventListener('click', () => {
+    const src = (currentLang === 'es' && btn.dataset.canvaSrcEs) || btn.dataset.canvaSrc;
+    openPresentationModal(src);
+  });
 });
 
 presentationModalFullscreen?.addEventListener('click', () => {
